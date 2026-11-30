@@ -169,6 +169,13 @@ function onMessage(msg) {
 // ------------------------------------------------------------------ sources
 const usingVideo = () => $("source").value === "video";
 
+// what the session log records as the source (never the frames themselves)
+function sourceInfo() {
+  const src = $("source").value;
+  const file = $("videoFile").files[0];
+  return { source: src, video: src === "video" ? ($("videoList").value || (file && file.name) || null) : null };
+}
+
 function grabFrame() {
   const v = $("video"), c = $("grab");
   if (!v.videoWidth) return null;
@@ -258,7 +265,7 @@ function onSeeked() {
   if (target < last - 0.5) {
     sent = sent.filter((f) => f.t < target);
     rebuilding = sent.length + 1;  // one reply for "start", one per frame
-    ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value }));
+    ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value, ...sourceInfo() }));
     for (const f of sent) ws.send(JSON.stringify({ type: "frame", t: f.t, jpeg: f.jpeg }));
     $("banner").classList.add("hidden");
     ui.trimTimeline(target);
@@ -320,7 +327,7 @@ async function startCooking() {
   ui.resetTimeline();
   await startSource();
   openSocket(() => {
-    ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value }));
+    ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value, ...sourceInfo() }));
     startFrameLoop();
   });
   setRunning(true);
@@ -370,7 +377,7 @@ async function startTeach() {
   setStatus("Teach mode: loading the model...");
   await startSource();
   openSocket(() => {
-    ws.send(JSON.stringify({ type: "teach_start", recipe: $("recipe").value }));
+    ws.send(JSON.stringify({ type: "teach_start", recipe: $("recipe").value, ...sourceInfo() }));
     startFrameLoop();
   });
   setRunning(true);

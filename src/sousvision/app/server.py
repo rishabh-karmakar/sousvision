@@ -47,6 +47,7 @@ from ..pipeline import SousVision
 from .. import llm
 from ..recipe_parser import parse_recipe
 from ..classifier import ClassifierScorer
+from .session_log import SessionLog
 from .phone import PhoneLink, pair_message
 from .phone import router as phone_router
 from ..scorer import PrototypeScorer
@@ -64,6 +65,7 @@ SCORER = os.environ.get("SOUSVISION_SCORER", "hybrid")
 ENCODER_KIND = os.environ.get("SOUSVISION_ENCODER", "fake" if SCORER == "scripted" else "siglip")
 PROTO_DIR = Path(os.environ.get("SOUSVISION_PROTOTYPES", _BASE / "artifacts/prototypes"))
 CLASSIFIER_DIR = Path(os.environ.get("SOUSVISION_CLASSIFIERS", _BASE / "artifacts/classifiers"))
+LOG_DIR = Path(os.environ.get("SOUSVISION_LOG_DIR", _BASE / "logs/sessions"))  # session_log.py
 EGOPER_ROOT = Path(os.environ.get("SOUSVISION_EGOPER_ROOT", _BASE / "data/EgoPER"))
 MIN_TEACH_FRAMES = 10
 
@@ -433,6 +435,7 @@ def tick_message(sv: SousVision, r, t: float) -> dict:
 async def session(ws: WebSocket):
     await ws.accept()
     link = PhoneLink(ws)  # mirrors every message to a paired phone (phone.py)
+    log = SessionLog(LOG_DIR)  # events and timings only, never frames
     sv: SousVision | None = None
     teach: TeachBuffer | None = None
     t_start = time.monotonic()
@@ -445,6 +448,9 @@ async def session(ws: WebSocket):
                 sv, scorer_desc = await asyncio.to_thread(make_pipeline, msg["recipe"], graph)
                 teach = None
                 t_start = time.monotonic()
+                log.open("cook", msg["recipe"], scorer=scorer_desc, source=msg.get("source"),
+                         video=msg.get("video"), tracker=sv.tracker.cfg.to_dict(),
+                         steps=[st.name for st in graph.steps])
                 await link.send({"type": "state", **sv.state(), "events_new": [],
                                     "scorer": scorer_desc})
             elif kind == "frame" and sv is not None:
@@ -452,17 +458,18 @@ async def session(ws: WebSocket):
                 # replayed videos pass their own timestamp (video time)
                 t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
                 r = await asyncio.to_thread(sv.process_image, img, t, jpeg)
-                await link.send({"type": "state", **sv.state(),
-                                    "events_new": [e.to_dict() for e in r.events],
-                                    "tick": tick_message(sv, r, t)})
+                tick, new = tick_message(sv, r, t), [e.to_dict() for e in r.events]
+                log.tick(tick, new)
+                await link.send({"type": "state", **sv.state(), "events_new": new, "tick": tick})
             elif kind == "end" and sv is not None:
                 t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
-                events = sv.finalize(t)
-                await link.send({"type": "summary", **sv.state(),
-                                    "events_new": [e.to_dict() for e in events]})
+                events = [e.to_dict() for e in sv.finalize(t)]
+                log.end(t, events, sv.state())
+                await link.send({"type": "summary", **sv.state(), "events_new": events})
             elif kind == "teach_start":
                 teach = TeachBuffer(msg["recipe"], load_recipe(msg["recipe"]))
                 sv = None
+                log.open("teach", msg["recipe"], source=msg.get("source"))
                 await asyncio.to_thread(encoder)  # load the model before frames arrive
                 await link.send({"type": "teach_state", "counts": teach.counts()})
             elif kind == "teach_frame" and teach is not None:
@@ -473,15 +480,20 @@ async def session(ws: WebSocket):
             elif kind == "teach_finish" and teach is not None:
                 try:
                     info = await asyncio.to_thread(teach.fit_and_save)
+                    log.write({"type": "teach_done", **info, "counts": teach.counts()})
                     await link.send({"type": "teach_done", **info})
                 except ValueError as e:
+                    log.write({"type": "teach_error", "detail": str(e)})
                     await link.send({"type": "teach_error", "detail": str(e)})
+                log.close("teach_finished")
                 teach = None
             elif kind == "teach_cancel":
                 teach = None
+                log.close("teach_cancelled")
             elif kind == "pair_phone":
                 await link.to_dash(pair_message(link, ws.url.scheme, ws.url.port, msg.get("code")))
     except WebSocketDisconnect:
         return
     finally:
+        log.close("disconnect")
         await link.aclose()

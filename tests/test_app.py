@@ -14,6 +14,7 @@ def make_client(monkeypatch, tmp_path, scorer="scripted"):
     monkeypatch.setenv("SOUSVISION_ENCODER", "fake")
     monkeypatch.setenv("SOUSVISION_PROTOTYPES", str(tmp_path / "protos"))
     monkeypatch.setenv("SOUSVISION_EGOPER_ROOT", str(tmp_path / "egoper"))
+    monkeypatch.setenv("SOUSVISION_LOG_DIR", str(tmp_path / "logs"))
     import shutil
     from pathlib import Path
     demo = Path(__file__).resolve().parents[1] / "recipes" / "demo"

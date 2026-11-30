@@ -63,6 +63,16 @@ Play at 2x on stage so people can follow; 4x is fine for rehearsal.
 | Steps not recognised, or false skips | The recipe is not taught (the status line says so) or the camera moved; switch to the replay tab |
 | Everything fails | Play the recorded screen capture |
 
+## Session logs
+
+Every cooking and teach session is written to `logs/sessions/` (alerts, step guesses, timings; never video frames). After a rehearsal or the demo:
+
+```
+.venv\Scripts\python scripts\summarize_sessions.py
+```
+
+prints one line per session (length, live latency p50/p95, alerts). Set `$env:SOUSVISION_LOG = "0"` to turn logging off.
+
 ## Settings you can change on the spot
 
 Environment variables, set before starting the app, override the tracker presets, for example:
