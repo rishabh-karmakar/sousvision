@@ -238,3 +238,62 @@ def alert_f1_from_counts(c: np.ndarray) -> float:
     c = np.asarray(c, dtype=float)
     tp, fp, fn = c[..., 0], c[..., 1], c[..., 2]
     return np.where(tp > 0, 2 * tp / np.maximum(2 * tp + fp + fn, 1), 0.0)
+
+
+# ---------------------------------------------------------------- GTG2Vid error detection F1
+# GTG2Vid (Lee & Elhamifar, ICCV 2025, Table 3) scores error detection (ED) as the
+# segmental F1@0.5 of action segmentation (Lea et al.), applied to frame-wise
+# normal / error labels: F1 for normal segments (N.), for error segments (E.), and
+# their mean (reported as F1@.5). Their tea row: EgoPED 36.3 / 34.0 / 35.1,
+# GTG2Vid 51.5 / 37.0 / 44.2. Reimplemented from the paper's description.
+
+def label_runs(x: np.ndarray) -> list[tuple[int, int, int]]:
+    """Contiguous runs of a 1-D label array as (label, start, end), end exclusive."""
+    x = np.asarray(x)
+    if len(x) == 0:
+        return []
+    cut = np.flatnonzero(x[1:] != x[:-1]) + 1
+    starts = np.r_[0, cut]
+    ends = np.r_[cut, len(x)]
+    return [(int(x[s]), int(s), int(e)) for s, e in zip(starts, ends)]
+
+
+def segmental_counts(gt: np.ndarray, pred: np.ndarray, label: int,
+                     overlap: float = 0.5) -> tuple[int, int, int]:
+    """(tp, fp, fn) for one class: a predicted segment is a true positive when its
+    best IoU with a not yet matched ground truth segment of the same class is at
+    least `overlap` (Lea et al. 2017, as in the MS-TCN evaluation code)."""
+    g = [(s, e) for lab, s, e in label_runs(gt) if lab == label]
+    p = [(s, e) for lab, s, e in label_runs(pred) if lab == label]
+    hit = np.zeros(len(g), dtype=bool)
+    tp = fp = 0
+    for ps, pe in p:
+        if not g:
+            fp += 1
+            continue
+        iou = np.array([max(0, min(pe, ge) - max(ps, gs)) / (max(pe, ge) - min(ps, gs))
+                        for gs, ge in g])
+        j = int(iou.argmax())
+        if iou[j] >= overlap and not hit[j]:
+            tp += 1
+            hit[j] = True
+        else:
+            fp += 1
+    return tp, fp, int(len(g) - hit.sum())
+
+
+def _f1(tp: int, fp: int, fn: int) -> float:
+    return 2 * tp / (2 * tp + fp + fn) if tp > 0 else 0.0
+
+
+def ed_segment_counts(gt_errors: np.ndarray, pred_errors: np.ndarray,
+                      overlap: float = 0.5) -> np.ndarray:
+    """(2, 3): rows normal, error; columns tp, fp, fn. Sum over videos, then F1."""
+    gt = np.asarray(gt_errors, dtype=int)
+    pr = np.asarray(pred_errors, dtype=int)[: len(gt)]
+    return np.array([segmental_counts(gt, pr, 0, overlap), segmental_counts(gt, pr, 1, overlap)])
+
+
+def ed_f1_from_counts(c: np.ndarray) -> dict:
+    n, e = _f1(*c[0]), _f1(*c[1])
+    return {"normal": n, "error": e, "mean": (n + e) / 2}

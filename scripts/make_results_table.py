@@ -33,7 +33,13 @@ from sousvision.egoper import metrics as M  # noqa: E402
 # Copied from the EgoPER paper (CVPR 2024), EgoPED on tea. Not recomputed.
 # The official code reports EDA as the mean over a threshold sweep.
 PUBLISHED = {
-    "tea": {"name": "EgoPED (published)", "EDA": 56.0, "AUC": 66.0},
+    "tea": [
+        # EgoPED: EDA and AUC from the EgoPER paper (Table 3); its error detection F1
+        # (normal / error / mean) as reported in GTG2Vid, ICCV 2025, Table 3
+        {"name": "EgoPED (published)", "EDA": 56.0, "AUC": 66.0, "ED": (36.3, 34.0, 35.1)},
+        # GTG2Vid reports no EDA or AUC
+        {"name": "GTG2Vid (published)", "EDA": None, "AUC": None, "ED": (51.5, 37.0, 44.2)},
+    ],
 }
 
 VISION_NAMES = {
@@ -49,7 +55,7 @@ VISION_NAMES = {
 GROUPS = ["published", "baseline", "vision", "ablation", "oracle"]
 
 COLUMNS = ["System", "EDA sweep % [95% CI]", "EDA@0.5 %", "Balanced EDA % [95% CI]",
-           "micro AUC % [95% CI]", "Omission IoU / acc", "Alert P / R / F1 [F1 CI]",
+           "micro AUC % [95% CI]", "Error F1@0.5 N / E / mean % [CI]", "Omission IoU / acc", "Alert P / R / F1 [F1 CI]",
            "Median delay s", "False alerts /10 min", "Step frame acc", "Decide p50 / p95 ms"]
 
 ERROR_TYPES = ["Modification", "Slip", "Correction", "Addition"]
@@ -108,6 +114,9 @@ def row(name: str, res: dict) -> list[str]:
         _f(e.get("EDA_thr", e["EDA"]), ".1f", 100),
         bal,
         f"{_f(e['micro_AUC'], '.1f', 100)}{_ci(e.get('micro_AUC_ci95'), '.1f', 100)}",
+        (f"{_f(e['ED_F1@0.5_normal'], '.1f', 100)} / {_f(e['ED_F1@0.5_error'], '.1f', 100)} / "
+         f"{_f(e['ED_F1@0.5'], '.1f', 100)}{_ci(e.get('ED_F1@0.5_ci95'), '.1f', 100)}"
+         if "ED_F1@0.5" in e else "n/a"),
         f"{_f(e['omission_IoU'], '.2f')} / {_f(e['omission_acc'], '.2f')}",
         f"{_f(p, '.2f')} / {_f(r, '.2f')} / {_f(f1, '.2f')}{_ci(lv.get('alert_f1_ci95'), '.2f')}",
         _f(lv["detection_delay_s_median"], ".1f"),
@@ -118,12 +127,14 @@ def row(name: str, res: dict) -> list[str]:
     ]
 
 
-def published_row(task: str) -> list[str] | None:
-    p = PUBLISHED.get(task)
-    if not p:
-        return None
-    cells = [p["name"], f"{p['EDA']:.1f}", "n/a", "n/a", f"{p['AUC']:.1f}"]
-    return cells + ["n/a"] * (len(COLUMNS) - len(cells))
+def published_rows(task: str) -> list[list[str]]:
+    rows = []
+    for p in PUBLISHED.get(task, []):
+        n, err, mean = p["ED"]
+        cells = [p["name"], _f(p["EDA"], ".1f"), "n/a", "n/a", _f(p["AUC"], ".1f"),
+                 f"{n:.1f} / {err:.1f} / {mean:.1f}"]
+        rows.append(cells + ["n/a"] * (len(COLUMNS) - len(cells)))
+    return rows
 
 
 def _md(header: list[str], rows: list[list[str]]) -> str:
@@ -154,9 +165,7 @@ def load_entries(results_dir: Path, task: str) -> list[tuple[str, str, dict]]:
 def build_table(results_dir: Path, task: str) -> tuple[str, dict[str, dict]]:
     entries = load_entries(results_dir, task)
     rows = []
-    pub = published_row(task)
-    if pub:
-        rows.append(pub)
+    rows += published_rows(task)
     rows += [row(name, res) for _, name, res in entries]
     return _md(COLUMNS, rows), {stem: res for stem, _, res in entries}
 
@@ -243,6 +252,13 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
                "the mean over 41 thresholds, as the official code reports it (we sweep [0, 1] "
                "on our frame score); \"EDA@0.5\" is one operating point. The EgoPED row is copied "
                "from the paper (CVPR 2024), not recomputed.")
+    out.append("* Error F1@0.5 is GTG2Vid's error detection score (ICCV 2025, Table 3): segmental "
+               "F1 at IoU 0.5 over runs of normal and of error frames, normal (N), error (E) and "
+               "their mean, pooled over videos; ours flags frames at score >= 0.5. The EgoPED and "
+               "GTG2Vid rows are copied from GTG2Vid's table. They are offline, at 10 fps, and "
+               "GTG2Vid's test split holds 35 tea videos like ours; ours is online at 1 fps, so "
+               "segment boundaries are coarser. Reimplemented from the paper's description, not "
+               "their code.")
     na = loaded.get(f"baseline_{task}_never_alert")
     if na:
         e = na["egoper"]

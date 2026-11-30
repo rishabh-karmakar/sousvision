@@ -134,6 +134,14 @@ def summarize(per_video: list[dict], ds: EgoPER, graph: StepGraph, cfg: EvalConf
     decide = np.concatenate([v["decide_ms"] for v in per_video])
     esc = np.mean([v["gate"]["escalation_rate"] for v in per_video])
     extra = official_style_stats(per_video, ds, graph, cfg)
+    # GTG2Vid's error detection score: segmental F1@0.5 on normal / error frames
+    ed_counts = np.stack([M.ed_segment_counts(v["gt_errors"], v["score"] >= thr) for v in per_video])
+    ed = M.ed_f1_from_counts(ed_counts.sum(0))
+    ed_ci = M.video_bootstrap(lambda i: M.ed_f1_from_counts(ed_counts[i].sum(0))["mean"],
+                              len(per_video))
+    extra["egoper"].update({"ED_F1@0.5": float(ed["mean"]), "ED_F1@0.5_ci95": list(ed_ci),
+                            "ED_F1@0.5_normal": float(ed["normal"]),
+                            "ED_F1@0.5_error": float(ed["error"])})
 
     return {
         "task": ds.task,
