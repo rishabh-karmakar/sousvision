@@ -75,11 +75,23 @@ def test_anomaly_event():
 
 
 def test_frame_predictions_mark_error_segment():
+    """By default the step that revealed a skip is painted; FRAME_ERROR_TAGS skips it."""
+    from sousvision.tracker import FRAME_ERROR_TAGS
     t = OnlineTracker(chain_graph(3), RULES)
-    run_sequence(t, [1, 1, 1, 3, 3, 3])
+    ev = run_sequence(t, [1, 1, 1, 3, 3, 3])
+    assert EventType.SKIPPED in [e.type for e in errors(ev)]
     labels, err = t.frame_predictions(fps=1.0, n_frames=6)
     assert labels.tolist() == [1, 1, 1, 3, 3, 3]
     assert err.tolist() == [False, False, False, True, True, True]
+    _, own = t.frame_predictions(fps=1.0, n_frames=6, paint=FRAME_ERROR_TAGS)
+    assert not own.any()
+
+
+def test_frame_predictions_paint_a_repeat():
+    t = OnlineTracker(chain_graph(3), RULES)
+    run_sequence(t, [1, 1, 1, 2, 2, 2, 1, 1, 1])
+    _, err = t.frame_predictions(fps=1.0, n_frames=9)
+    assert err.tolist() == [False] * 6 + [True] * 3
 
 
 def test_low_confidence_violation_is_held():

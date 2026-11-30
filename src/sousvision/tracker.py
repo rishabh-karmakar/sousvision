@@ -37,6 +37,10 @@ from .graph import StepGraph
 
 BACKGROUND = 0
 
+# segment error tags (TrackSegment.errors); see OnlineTracker.frame_predictions
+ALL_ERROR_TAGS = frozenset({"order", "out_of_order", "repeated", "anomaly"})
+FRAME_ERROR_TAGS = frozenset({"repeated", "anomaly"})  # the segment's own frames are wrong
+
 
 class EventType(str, Enum):
     STEP_STARTED = "step_started"
@@ -459,14 +463,23 @@ class OnlineTracker:
     def predicted_steps(self) -> set[int]:
         return set(self.started)
 
-    def frame_predictions(self, fps: float, n_frames: int) -> tuple[np.ndarray, np.ndarray]:
-        """Frame wise (labels, graph_error_flags) reconstructed from confirmed segments."""
+    def frame_predictions(self, fps: float, n_frames: int,
+                          paint: frozenset[str] = ALL_ERROR_TAGS) -> tuple[np.ndarray, np.ndarray]:
+        """Frame wise (labels, graph_error_flags) reconstructed from confirmed segments.
+
+        By default every segment with a graph or anomaly flag is painted, including
+        the step that revealed a skip. `paint=FRAME_ERROR_TAGS` paints only repeats
+        and anomalies. The reasoning was that a skip is a missing step with no frames,
+        but on EgoPER tea (Nov 30) that collapsed error segment F1 (oracle 30.2 -> 0.0,
+        classifier 8.2 -> 3.1): the step that reveals a skip or an out of order move
+        is usually annotated as an error itself, because slips, corrections and
+        modifications push the sequence off the graph. Kept as an ablation."""
         labels = np.zeros(n_frames, dtype=np.int64)
         errors = np.zeros(n_frames, dtype=bool)
         for seg in self.segments:
             a = int(round(seg.start * fps))
             b = n_frames if seg.end is None else int(round(seg.end * fps))
             labels[a:b] = seg.label
-            if seg.errors:
+            if seg.errors & paint:
                 errors[a:b] = True
         return labels, errors
