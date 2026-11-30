@@ -324,3 +324,10 @@ input[type=file]::file-selector-button { font: inherit; font-weight: 700; margin
 .ed-recovery { margin-top: 4px; font-size: 13px; }
 .ed-recovery summary { color: var(--muted); cursor: pointer; }
 .ed-recovery input { width: 100%; margin-top: 4px; font-size: 13px; }
+
+/* phone camera pairing (phone-dash.js) */
+.phone-panel { margin-top: 12px; }
+.phone-row { display: flex; gap: 14px; align-items: center; }
+.phone-row img { width: 132px; height: 132px; border-radius: 8px; background: #fff; flex: none; }
+.phone-row code { font-size: 12px; word-break: break-all; }
+.phone-row .warn { color: var(--bad, #b91c1c); margin-top: 6px; }

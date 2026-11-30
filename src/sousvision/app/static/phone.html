@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>SousVision camera</title>
+  <link rel="stylesheet" href="/static/phone.css">
+</head>
+<body>
+  <video id="video" autoplay playsinline muted></video>
+  <div id="top" class="top">
+    <span id="dot" class="dot"></span>
+    <span id="conn">Not connected</span>
+    <label class="voice"><input type="checkbox" id="voice" checked> Voice</label>
+  </div>
+  <div id="alert" class="alert hidden"></div>
+  <div class="bottom">
+    <div id="now" class="now">Point the camera at the counter</div>
+    <div id="next" class="next"></div>
+  </div>
+  <div id="start" class="start">
+    <h1>SousVision camera</h1>
+    <p id="codeLine"></p>
+    <p class="hint">This phone only films. The laptop recognises the steps and shows the full recipe.</p>
+    <button id="go">Start camera</button>
+    <p id="err" class="err"></p>
+  </div>
+  <canvas id="grab" hidden></canvas>
+  <script src="/static/phone.js"></script>
+</body>
+</html>

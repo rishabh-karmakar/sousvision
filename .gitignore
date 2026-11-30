@@ -10,3 +10,4 @@ results/
 *.npy
 .env
 .venv/
+.certs/

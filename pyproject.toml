@@ -15,7 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 model = ["torch>=2.2", "transformers>=4.44", "sentencepiece", "protobuf", "opencv-python-headless"]
-app = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "python-multipart", "pypdf>=4"]
+app = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "python-multipart", "pypdf>=4", "segno"]
 llm = ["openai>=1.30"]
 finetune = ["peft>=0.11", "accelerate", "datasets"]
 dev = ["pytest>=8", "httpx"]

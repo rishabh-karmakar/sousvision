@@ -480,8 +480,8 @@ async def session(ws: WebSocket):
             elif kind == "teach_cancel":
                 teach = None
             elif kind == "pair_phone":
-                await link.to_dash(pair_message(link, ws.url.scheme, ws.url.port))
+                await link.to_dash(pair_message(link, ws.url.scheme, ws.url.port, msg.get("code")))
     except WebSocketDisconnect:
         return
     finally:
-        link.close()
+        await link.aclose()

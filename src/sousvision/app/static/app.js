@@ -123,6 +123,7 @@ function alertUser(e) {
 
 // ------------------------------------------------------------------ server messages
 function onMessage(msg) {
+  if (msg.type && msg.type.startsWith("phone_")) return onPhoneMessage(msg);  // phone-dash.js
   if (msg.type === "teach_state") {
     if (mode === "teach") setStatus("Teach mode: do the recipe and tap each step as you start it.");
     return renderTeachCounts(msg.counts);
@@ -180,6 +181,7 @@ function grabFrame() {
 
 async function startSource() {
   const v = $("video");
+  if (usingPhone()) return;  // frames come from the paired phone (phone-dash.js)
   if (usingVideo()) {
     const file = $("videoFile").files[0];
     const pick = videos.find((x) => x.id === $("videoList").value);
@@ -269,6 +271,7 @@ function onSeeked() {
 // clock, so 2x playback sends 2 frames per wall second and pausing pauses SousVision.
 function startFrameLoop() {
   const v = $("video");
+  if (usingPhone()) return;  // phone frames are sent as they arrive
   timer = setInterval(() => {
     if (usingVideo()) {
       if (v.ended) return finishSession();
@@ -295,7 +298,7 @@ function openSocket(onOpen) {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onmessage = (m) => onMessage(JSON.parse(m.data));
-  ws.onopen = onOpen;
+  ws.onopen = () => { onOpen(); phonePair(); };
   ws.onclose = () => {
     if (mode) setStatus("Lost the connection to the SousVision server. Check it is still running, then press Finish and Start cooking again.");
   };
