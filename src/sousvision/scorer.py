@@ -184,3 +184,21 @@ class ScriptedScorer:
 
     def anomaly(self, emb: np.ndarray, label: int) -> float | None:
         return None
+
+
+class OracleScorer:
+    """Upper bound: the 'embedding' is already a one hot row over the labels.
+
+    Feed it ground truth step sequences (optionally corrupted) to measure how
+    well the tracker and graph rules do when recognition is perfect, with
+    `egoper.evaluate.run_video` unchanged.
+    """
+
+    def __init__(self, graph: StepGraph):
+        self.labels = [0] + graph.ids
+
+    def probs(self, emb: np.ndarray) -> np.ndarray:
+        return np.asarray(emb, dtype=float)
+
+    def anomaly(self, emb: np.ndarray, label: int) -> float | None:
+        return None
