@@ -1,0 +1,109 @@
+{
+  "name": "demo_tea",
+  "source": "manual",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Fill the kettle with water",
+      "description": "filling an electric kettle with water at the sink",
+      "ingredients": [
+        "water"
+      ],
+      "tools": [
+        "kettle"
+      ],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Boil the water",
+      "description": "switching on an electric kettle on the counter",
+      "ingredients": [],
+      "tools": [
+        "kettle"
+      ],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Put a tea bag in the mug",
+      "description": "placing a tea bag into an empty mug",
+      "ingredients": [
+        "tea bag"
+      ],
+      "tools": [
+        "mug"
+      ],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Pour hot water into the mug",
+      "description": "pouring hot water from a kettle into a mug",
+      "ingredients": [
+        "water"
+      ],
+      "tools": [
+        "kettle",
+        "mug"
+      ],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Steep and remove the tea bag",
+      "description": "lifting a wet tea bag out of a mug with a spoon",
+      "ingredients": [],
+      "tools": [
+        "spoon"
+      ],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Add honey",
+      "description": "squeezing honey from a bottle into a mug of tea",
+      "ingredients": [
+        "honey"
+      ],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Stir",
+      "description": "stirring a mug of tea with a spoon",
+      "ingredients": [],
+      "tools": [
+        "spoon"
+      ],
+      "repeatable": true
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      7
+    ]
+  ]
+}

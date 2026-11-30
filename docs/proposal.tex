@@ -1,0 +1,136 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.6in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[font=small,skip=4pt]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{accent}{RGB}{37,99,235}
+\titleformat{\section}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\setlist{nosep,leftmargin=*}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\pagestyle{empty}
+
+\begin{document}
+
+\begin{center}
+{COMSE6998 007 - LLM Based Generative AI Project Proposal}
+
+{\large\bfseries SousVision: Online, Recipe Agnostic Mistake Detection in Cooking Videos}\\[2pt]
+ Rishabh Karmakar (rck2151), Nikhilesh Kumar (nk3287), Ishita Nandwani (in2302)
+\end{center}
+
+\hline
+\section{Problem}
+Home cooks following a recipe often skip an ingredient, do steps out of order or repeat a step, and nobody catches it until the dish is already off. Camera assistants like Gemini Live and Meta's Live AI mostly respond when asked and don't track where you are in a recipe, so they rarely notice a step that never happened.
+
+\section{Who it is for}
+Beginner and intermediate home cooks who follow written or online recipes, such as students cooking for themselves or busy people trying a new dish. They need hands free guidance that lets them do the processes (e.g., stirring, cutting) and catch mistakes while the dish can still be saved. Additionally, SousVision follows up with suggestions to save the dish if they go wrong at any step (similar to rerouting when we take the wrong path on maps).
+
+\section{Planned GenAI approach}
+An LLM turns any recipe into a step graph of steps, ingredients and ordering rules. A recording device above the counter streams video to a laptop, where a lightweight vision model on a local 8 GB GPU matches frames to the expected steps, calling a larger vision language model only when unsure. A state tracker flags skipped, out of order or repeated steps, SousVision speaks alerts aloud and suggests how to recover, and a web app shows a live checklist and a session timeline. Since general models struggle with kitchen footage, we will fine tune them for our use case: LoRA fine tuning of the vision model on cooking clips to separate similar looking steps, and QLoRA tuning of a small LLM to produce reliable step graphs and practical recovery suggestions. Fine tuned models are tested on held out recipes and compared with their zero shot versions.
+
+
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!45, rounded corners=3pt, align=center, minimum width=2.8cm, minimum height=1cm, inner sep=3pt},
+  main/.style={box, draw=accent, fill=accent!10, line width=0.9pt},
+  arr/.style={-{Stealth[length=5pt]}, draw=black!55, line width=0.6pt},
+  lbl/.style={font=\scriptsize, text=black!60},
+  node distance=0.55cm and 0.55cm
+]
+  \node[box] (recipe) {\textbf{Recipe text}\\[-1pt]{\scriptsize typed or pasted}};
+  \node[box, right=of recipe] (parser) {\textbf{LLM}\\[-1pt]{\scriptsize step graph}};
+  \node[box, below=0.75cm of recipe] (video) {\textbf{Phone camera}\\[-1pt]{\scriptsize live video stream}};
+  \node[box, right=of video] (enc) {\textbf{Lightweight vision}\\[-1pt]{\scriptsize local 8 GB GPU}};
+  \node[box, right=of enc] (gate) {\textbf{Confidence check}\\[-1pt]{\scriptsize sure or unsure?}};
+  \node[main, right=0.9cm of gate] (dec) {\textbf{State tracker}\\[-1pt]{\scriptsize skipped, out of order,}\\[-2pt]{\scriptsize repeated steps}};
+  \node[box, below=0.6cm of gate] (vlm) {\textbf{Larger VLM}\\[-1pt]{\scriptsize short uncertain clips}};
+  \node[box, below=0.6cm of dec] (out) {\textbf{Voice and web app}\\[-1pt]{\scriptsize alerts, checklist,}\\[-2pt]{\scriptsize recovery suggestions}};
+
+  \draw[arr] (recipe) -- (parser);
+  \draw[arr] (parser.east) -| (dec.north);
+  \draw[arr] (video) -- (enc);
+  \draw[arr] (enc) -- (gate);
+  \draw[arr] (gate.east) -- node[lbl, above] {sure} (dec.west |- gate.east);
+  \draw[arr] (gate) -- node[lbl, right] {unsure} (vlm);
+  \draw[arr] (vlm.east) -| ([xshift=-0.25cm]dec.south west) |- ([yshift=-0.2cm]dec.west);
+  \draw[arr] (dec) -- (out);
+  \draw[arr, rounded corners=5pt]
+  (out.south) -- ++(0,-0.8cm)
+  -| node[lbl, pos=0.25, below] {Feedback loop}
+  (video.south);
+\end{tikzpicture}
+\caption{SousVision architecture. The recipe becomes a step graph once; live frames are matched to steps locally, and only uncertain clips go to the larger model.}
+\end{figure}
+
+\section{How we will know it works}
+We will measure mistake detection precision, recall, F1 and alert delay on CaptainCook4D and EgoPER, two public datasets of people cooking with labeled mistakes, against a stateless vision model baseline that mimics today's assistants, with ablations on the step graph, the model cascade and fine tuning. Our targets are beating the baseline's F1, flagging skipped steps within about 10 seconds, fewer than one false alert per session, and spoken alerts within 2 seconds. To measure real world impact, beginner cooks will prepare a recipe in their own kitchen with and without SousVision. We will compare mistakes left in the final dish, how many mistakes were caught and fixed in time, how often recovery suggestions were followed and worked, how many alerts users found helpful, and usability scores, which also tests how well the system holds up in real kitchens outside the datasets.
+
+\textbf{Research opportunities:} Beyond building the app, we explore three ideas: (1) fine tuning a small video language model on cooking footage so it tracks steps and decides when to speak better than larger general models; (2) reducing latency for live use through visual token reduction, a compressed KV cache and progress summarization on an 8 GB GPU; and (3) retrieving only the relevant recipe steps and recovery tips instead of the full recipe, to keep alerts fast and accurate.
+
+\textbf{Additional metrics.} F1 broken down by error type (skipped, out of order, repeated); AUROC; step recognition accuracy and segmental F1; step graph edge accuracy against annotated recipe graphs; calibration error of the confidence check and how often it escalates; false alerts per 10 minutes; median and 95th percentile alert latency; GPU memory and cost per cooking minute; and quality of recovery suggestions, rated with a rubric on a sample of sessions.
+
+\section{Timeline}
+
+\begin{center}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  phase/.style={
+    draw=#1!70!black,
+    fill=#1!12,
+    rounded corners=3pt,
+    align=center,
+    minimum height=0.85cm,
+    text width=3.65cm,
+    inner sep=4pt
+  },
+  arr/.style={-{Stealth[length=4pt]}, draw=black!50}
+]
+  \node[phase=blue] (p1) {
+    \textbf{Recipe Representation}\\
+    Oct 27--Nov 8
+  };
+  \node[phase=green, right=0.25cm of p1] (p2) {
+    \textbf{Visual Monitoring}\\
+    Nov 3--Nov 21
+  };
+  \node[phase=orange, right=0.25cm of p2] (p3) {
+    \textbf{Temporal Reasoning \& Alerts}\\
+    Nov 17--Dec 5
+  };
+  \node[phase=red, right=0.25cm of p3] (p4) {
+    \textbf{Evaluation \& Final Demo}\\
+    Dec 1--Dec 14
+  };
+
+  \draw[arr] (p1) -- (p2);
+  \draw[arr] (p2) -- (p3);
+  \draw[arr] (p3) -- (p4);
+\end{tikzpicture}
+\end{center}
+
+\textbf{TA feedback addressed.} Added the architecture diagram; expanded metrics to graph quality, calibration, timeliness, efficiency and significance testing; with the live app as the demonstration of the method.
+
+\section{References}
+{\footnotesize
+\begin{enumerate}[label={[\arabic*]}]
+  \item Peddi et al. \href{https://proceedings.neurips.cc/paper_files/paper/2024/hash/f4a04396c2ed1342a5d8d05e94cb6101-Abstract.html}{CaptainCook4D: A Dataset for Understanding Errors in Procedural Activities}. NeurIPS 2024.
+  \item Lee et al. \href{https://www.khoury.northeastern.edu/home/eelhami/egoper.htm}{Error Detection in Egocentric Procedural Task Videos (EgoPER)}. CVPR 2024.
+  \item Flaborea et al. \href{https://openaccess.thecvf.com/content/CVPR2024/html/Flaborea_PREGO_Online_Mistake_Detection_in_PRocedural_EGOcentric_Videos_CVPR_2024_paper.html}{PREGO: Online Mistake Detection in Procedural Egocentric Videos}. CVPR 2024.
+  \item \href{https://arxiv.org/abs/2410.05343}{EgoOops: Mistake Action Detection from Egocentric Videos with Procedural Texts}. arXiv:2410.05343.
+  \item Song et al. \href{https://neurips.cc/virtual/2023/poster/73705}{Ego4D Goal-Step: Toward Hierarchical Understanding of Procedural Activities}. NeurIPS 2023.
+\end{enumerate}
+}
+\end{document}

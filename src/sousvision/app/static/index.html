@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SousVision</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>SousVision</h1>
+    <div class="controls">
+      <select id="recipe"></select>
+      <button id="start">Start cooking</button>
+      <button id="stop" disabled>Finish</button>
+      <label class="toggle"><input type="checkbox" id="voice" checked> Voice</label>
+    </div>
+  </header>
+
+  <main>
+    <section class="camera">
+      <video id="video" autoplay playsinline muted></video>
+      <div id="banner" class="banner hidden"></div>
+      <div class="hud">
+        <span id="now">Not started</span>
+        <span id="latency"></span>
+      </div>
+    </section>
+
+    <aside>
+      <h2>Recipe</h2>
+      <ol id="steps"></ol>
+
+      <h2>Alerts</h2>
+      <ul id="events"></ul>
+
+      <details>
+        <summary>Paste a new recipe</summary>
+        <input id="newName" placeholder="Recipe name">
+        <textarea id="newText" rows="8" placeholder="1. Heat the pan&#10;2. ..."></textarea>
+        <button id="parse">Build step graph</button>
+      </details>
+    </aside>
+  </main>
+
+  <canvas id="grab" hidden></canvas>
+  <script src="/static/app.js"></script>
+</body>
+</html>
