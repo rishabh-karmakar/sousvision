@@ -10,14 +10,26 @@ graph:
 * a finished, non repeatable step starts again   -> REPEATED alert
 * a skipped step never shows up by the end       -> OMITTED (from finalize)
 
+Recognition is noisy (some steps rarely reach the entry threshold), so before a
+skip alert the tracker looks for weaker evidence that the missing steps were done:
+
+* a missing step whose own smoothed probability briefly peaked at or above
+  `soft_done_prob` since its last started ancestor counts as done (no alert);
+* a skip alert must clear `violation_min_prob` plus `skip_prob_per_step` for each
+  extra missing step it names, and one that would name more than `max_skip_alert`
+  steps at once is taken as a recognition gap: the steps count as done unseen.
+
 This is the MVP decoder. The planned upgrade is an HMM whose transition prior
 favours graph consistent moves (see CLAUDE.md, milestone M3).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+import os
+from dataclasses import dataclass, field, fields
 from enum import Enum
+from pathlib import Path
 
 import numpy as np
 
@@ -68,6 +80,16 @@ class TrackSegment:
 
 @dataclass
 class TrackerConfig:
+    """Tracker settings. The new knobs default to off (old behaviour) until tuned
+    defaults are chosen; `scripts/tune.py` searches them on EgoPER tea normal videos
+    with injected omissions and repeats (never the test split).
+
+    Change them without code edits: `TrackerConfig.from_env()` (used whenever no
+    config is passed) reads `SOUSVISION_<FIELD>` env vars, e.g.
+    `SOUSVISION_ENTER_THRESHOLD=0.3`, and `SOUSVISION_TRACKER_CONFIG=<json>` for a
+    whole file (a tune.py output or a plain {field: value} dict).
+    """
+
     ema_alpha: float = 0.6         # weight of the newest frame
     enter_threshold: float = 0.35  # smoothed prob needed to call a step present
     min_consecutive: int = 2       # ticks a new label must persist (2 s at 1 fps)
@@ -75,13 +97,69 @@ class TrackerConfig:
     anomaly_window: int = 3        # ticks averaged for the anomaly alert
     violation_min_prob: float = 0.6  # a step change that breaks the graph needs this much
                                      # mean confidence, else it is held (likely a misread)
+    skip_prob_per_step: float = 0.0  # extra confidence a skip alert needs per missing
+                                     # step beyond the first
+    soft_done_prob: float = 0.0    # a missing step whose smoothed prob peaked this high
+                                   # since its last started ancestor counts as done; 0 = off
+    max_skip_alert: int = 0        # a skip naming more steps than this is treated as a
+                                   # recognition gap (steps assumed done); 0 = no limit
+
+    @classmethod
+    def from_env(cls, env=None, **overrides) -> "TrackerConfig":
+        """Defaults, then SOUSVISION_TRACKER_CONFIG (JSON file), then SOUSVISION_<FIELD>
+        env vars, then `overrides` that are not None (e.g. CLI flags)."""
+        env = os.environ if env is None else env
+        vals: dict = {}
+        path = env.get("SOUSVISION_TRACKER_CONFIG")
+        if path:
+            data = json.loads(Path(path).read_text())
+            data = data.get("tracker", data)
+            vals.update({k: v for k, v in data.items() if not k.endswith("_temperature")})
+        for f in fields(cls):
+            raw = env.get(f"SOUSVISION_{f.name.upper()}")
+            if raw not in (None, ""):
+                vals[f.name] = raw
+        vals.update({k: v for k, v in overrides.items() if v is not None})
+        return cls.coerce(vals)
+
+    @classmethod
+    def coerce(cls, vals: dict) -> "TrackerConfig":
+        """Build from a dict of strings or numbers; unknown keys raise."""
+        defaults = cls()
+        unknown = set(vals) - {f.name for f in fields(cls)}
+        if unknown:
+            raise ValueError(f"unknown tracker settings: {sorted(unknown)}")
+        return cls(**{k: type(getattr(defaults, k))(float(v)) for k, v in vals.items()})
+
+    def to_dict(self) -> dict:
+        return {f.name: getattr(self, f.name) for f in fields(self)}
+
+    @classmethod
+    def add_cli_args(cls, ap) -> None:
+        """--<field> flags for an argparse parser (default None = env var or default)."""
+        g = ap.add_argument_group("tracker (default: SOUSVISION_* env vars, then built in)")
+        g.add_argument("--tracker-config", default=None,
+                       help="JSON with tracker settings, e.g. results/tuned_tea.json")
+        for f in fields(cls):
+            g.add_argument(f"--{f.name.replace('_', '-')}", type=type(getattr(cls(), f.name)),
+                           default=None)
+
+    @classmethod
+    def from_args(cls, args) -> "TrackerConfig":
+        env = dict(os.environ)
+        if getattr(args, "tracker_config", None):
+            env["SOUSVISION_TRACKER_CONFIG"] = args.tracker_config
+        return cls.from_env(env, **{f.name: getattr(args, f.name, None) for f in fields(cls)})
 
 
 class OnlineTracker:
     def __init__(self, graph: StepGraph, cfg: TrackerConfig | None = None):
         self.graph = graph
-        self.cfg = cfg or TrackerConfig()
+        self.cfg = cfg or TrackerConfig.from_env()
         self.labels = [BACKGROUND] + graph.ids
+        self._col = {lab: i for i, lab in enumerate(self.labels)}
+        self._topo = graph.topological_order()
+        self._anc = {s: graph.ancestors(s) for s in graph.ids}
         self.reset()
 
     # ------------------------------------------------------------------
@@ -96,6 +174,8 @@ class OnlineTracker:
         self.started: dict[int, float] = {}
         self.finished: set[int] = set()
         self.pending_skipped: dict[int, int] = {}  # skipped step -> step that revealed it
+        self.skipped_t: dict[int, float] = {}       # when each pending skip was flagged
+        self.inferred: set[int] = set()  # counted as done from weak evidence, never confirmed
         self.late: set[int] = set()
         self.repeated: set[int] = set()
         self.segments: list[TrackSegment] = [TrackSegment(BACKGROUND, 0.0)]
@@ -104,6 +184,9 @@ class OnlineTracker:
         self.last_main_step: int | None = None
         self.t = 0.0
         self._seg_anomaly: list[float] = []
+        self._hist = np.zeros((0, len(self.labels)))  # smoothed probs per tick (soft evidence)
+        self._hist_t = np.zeros(0)
+        self._n_hist = 0
 
     # ------------------------------------------------------------------
     def update(self, t: float, probs: np.ndarray, anomaly: float | None = None) -> list[Event]:
@@ -114,6 +197,8 @@ class OnlineTracker:
         self.t = t
         a = self.cfg.ema_alpha
         self.smoothed = probs if self.smoothed is None else a * probs + (1 - a) * self.smoothed
+        if self.cfg.soft_done_prob > 0:
+            self._remember(t, self.smoothed)
 
         top = int(np.argmax(self.smoothed))
         label = self.labels[top] if self.smoothed[top] >= self.cfg.enter_threshold else BACKGROUND
@@ -131,7 +216,8 @@ class OnlineTracker:
                 self.candidate_conf = [conf]
             if self.candidate_count >= self.cfg.min_consecutive:
                 recent = self.candidate_conf[-self.cfg.min_consecutive:]
-                if self._violates(label) and np.mean(recent) < self.cfg.violation_min_prob:
+                need = self._required_conf(label)
+                if need is not None and np.mean(recent) < need:
                     self.n_held += 1  # hold: wait for clearer evidence before alerting
                 else:
                     new_events += self._switch(label, self.candidate_t, t)
@@ -144,16 +230,65 @@ class OnlineTracker:
         self.events += new_events
         return new_events
 
+    def _remember(self, t: float, smoothed: np.ndarray) -> None:
+        if self._n_hist == len(self._hist_t):  # grow by doubling
+            n = max(64, 2 * self._n_hist)
+            self._hist = np.resize(self._hist, (n, len(self.labels)))
+            self._hist_t = np.resize(self._hist_t, n)
+        self._hist[self._n_hist] = smoothed
+        self._hist_t[self._n_hist] = t
+        self._n_hist += 1
+
     def _violates(self, label: int) -> bool:
         """Would starting `label` now raise a graph alert?"""
+        return self._required_conf(label) is not None
+
+    def _required_conf(self, label: int) -> float | None:
+        """Mean confidence needed to accept `label` now, or None if it breaks no rule."""
         if label == BACKGROUND:
-            return False
+            return None
         step = self.graph.step(label)
-        if label in self.started:
-            return (not step.repeatable and label in self.finished
-                    and label not in (self.last_step, self.last_main_step))
-        return any(a not in self.started and a not in self.pending_skipped
-                   for a in self.graph.ancestors(label))
+        if label in self.started and label not in self.inferred:
+            repeat = (not step.repeatable and label in self.finished
+                      and label not in (self.last_step, self.last_main_step))
+            return self.cfg.violation_min_prob if repeat else None
+        alert, _ = self._plan_missing(label, self.t)
+        if not alert:
+            return None
+        return self.cfg.violation_min_prob + self.cfg.skip_prob_per_step * (len(alert) - 1)
+
+    def _plan_missing(self, label: int, t_ref: float) -> tuple[list[int], dict[int, float]]:
+        """Ancestors of `label` never started: (steps to report as skipped,
+        {step: time} of steps to count as done from weak evidence). No side effects."""
+        anc = self._anc[label]
+        missing = [a for a in self._topo
+                   if a in anc and a not in self.started and a not in self.pending_skipped]
+        inferred: dict[int, float] = {}
+        alert: list[int] = []
+        for a in missing:
+            t_peak = None
+            if self.cfg.soft_done_prob > 0:
+                starts = [self.started.get(x, inferred.get(x)) for x in self._anc[a]]
+                t_peak = self._soft_peak(a, max((x for x in starts if x is not None), default=0.0))
+            if t_peak is None:
+                alert.append(a)
+            else:
+                inferred[a] = t_peak
+        if self.cfg.max_skip_alert and len(alert) > self.cfg.max_skip_alert:
+            inferred.update({a: t_ref for a in alert})
+            alert = []
+        return alert, inferred
+
+    def _soft_peak(self, step_id: int, since: float) -> float | None:
+        """Time of the highest smoothed prob of `step_id` since `since`, if it reached
+        `soft_done_prob`; else None."""
+        n = self._n_hist
+        i0 = int(np.searchsorted(self._hist_t[:n], since, side="left"))
+        if i0 >= n:
+            return None
+        col = self._hist[i0:n, self._col[step_id]]
+        k = int(np.argmax(col))
+        return float(self._hist_t[i0 + k]) if col[k] >= self.cfg.soft_done_prob else None
 
     def _check_anomaly(self, t: float) -> list[Event]:
         seg = self.segments[-1]
@@ -182,6 +317,10 @@ class OnlineTracker:
             return events
 
         step = self.graph.step(label)
+        if label in self.inferred:  # counted as done earlier, now actually seen: a first start
+            self.inferred.discard(label)
+            self.finished.discard(label)
+            del self.started[label]
         # back to the same step after a pause, or after only repeatable side steps
         # (e.g. stirring in between), is a continuation, not a repeat
         continuation = label in (self.last_step, self.last_main_step)
@@ -207,12 +346,17 @@ class OnlineTracker:
                                 message=f"\"{step.name}\" is being done late, after "
                                         f"\"{self.graph.step(blocker).name}\"."))
 
-        missing = sorted(a for a in self.graph.ancestors(label)
-                         if a not in self.started and a not in self.pending_skipped)
+        alert, inferred = self._plan_missing(label, t0)
+        for a, ta in inferred.items():
+            self.started[a] = ta
+            self.finished.add(a)
+            self.inferred.add(a)
+        missing = sorted(alert)
         if missing:
             seg.errors.add("order")
             for m in missing:
                 self.pending_skipped[m] = label
+                self.skipped_t[m] = t_now
             names = ", ".join(f"\"{self.graph.step(m).name}\"" for m in missing)
             events.append(Event(EventType.SKIPPED, t_now, label, related=missing,
                                 message=f"Looks like you skipped {names} before \"{step.name}\"."))
@@ -226,6 +370,13 @@ class OnlineTracker:
             self.finished.add(self.active)
         self.active = BACKGROUND
         events = []
+        if self.cfg.soft_done_prob > 0:  # weak evidence it was done after the alert: late
+            for s in sorted(self.pending_skipped):
+                t_peak = self._soft_peak(s, self.skipped_t.get(s, 0.0))
+                if t_peak is not None:
+                    self.pending_skipped.pop(s)
+                    self.started[s] = t_peak
+                    self.late.add(s)
         for s in sorted(self.pending_skipped):
             events.append(Event(EventType.OMITTED, t_end, s, related=[self.pending_skipped[s]],
                                 message=f"\"{self.graph.step(s).name}\" was never done."))

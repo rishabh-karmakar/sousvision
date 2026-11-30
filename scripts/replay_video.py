@@ -5,11 +5,14 @@ Same code path as the web app (SousVision.process_image at 1 fps of video time).
     python scripts/replay_video.py --video data/EgoPER/tea/trim_videos/tea_u1_a2_error_004.mp4 \
         --recipe egoper/tea --scorer hybrid
     # add --realtime to pace it like a live session
+    # tracker settings: --tracker-config results/tuned_tea.json, any TrackerConfig
+    # field as a flag (--enter-threshold 0.3), or SOUSVISION_* env vars
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -20,6 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from sousvision.factory import build_encoder, build_scorer  # noqa: E402
 from sousvision.graph import StepGraph  # noqa: E402
 from sousvision.pipeline import SousVision  # noqa: E402
+from sousvision.tracker import TrackerConfig  # noqa: E402
 
 
 def frames(path: Path, fps: float):
@@ -52,6 +56,9 @@ def main() -> None:
     ap.add_argument("--egoper-root", default=str(ROOT / "data/EgoPER"))
     ap.add_argument("--fps", type=float, default=1.0)
     ap.add_argument("--realtime", action="store_true")
+    ap.add_argument("--text-temperature", type=float, default=None)
+    ap.add_argument("--proto-temperature", type=float, default=None)
+    TrackerConfig.add_cli_args(ap)
     args = ap.parse_args()
 
     rpath = Path(args.recipe) if args.recipe.endswith(".json") else ROOT / "recipes" / f"{args.recipe}.json"
@@ -61,7 +68,10 @@ def main() -> None:
     if kind != args.scorer:
         print(f"no prototypes at {proto}, using the text scorer")
     enc = build_encoder("siglip")
-    sv = SousVision(graph, build_scorer(kind, graph, enc, proto), encoder=enc)
+    if args.tracker_config:  # also carries the tuned temperatures
+        os.environ["SOUSVISION_TRACKER_CONFIG"] = args.tracker_config
+    scorer = build_scorer(kind, graph, enc, proto, args.text_temperature, args.proto_temperature)
+    sv = SousVision(graph, scorer, encoder=enc, tracker_cfg=TrackerConfig.from_args(args))
 
     video = Path(args.video)
     t_end, t0 = 0.0, time.monotonic()

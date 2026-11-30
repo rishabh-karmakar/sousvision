@@ -17,7 +17,7 @@ def test_correct_run_has_no_errors():
 
 
 def test_skipped_then_omitted():
-    t = OnlineTracker(chain_graph(3))
+    t = OnlineTracker(chain_graph(3), TrackerConfig(min_consecutive=2))
     ev = run_sequence(t, [1, 1, 1, 3, 3, 3])
     types = [e.type for e in errors(ev)]
     assert types == [EventType.SKIPPED, EventType.OMITTED]
@@ -82,7 +82,7 @@ def test_frame_predictions_mark_error_segment():
 
 def test_low_confidence_violation_is_held():
     """A blurry, uncertain read of a later step should not raise a skip alert."""
-    t = OnlineTracker(chain_graph(3), TrackerConfig(violation_min_prob=0.7))
+    t = OnlineTracker(chain_graph(3), TrackerConfig(violation_min_prob=0.7, min_consecutive=2))
     ev = []
     for i in range(3):
         ev += t.update(i, probs_for(t.labels, 1, p=0.9))
