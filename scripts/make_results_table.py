@@ -258,10 +258,16 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
                    f"other test videos (t = {s['t_s_min']:g} to {s['t_s_max']:g} s, median "
                    f"{s['t_s_median']:g}); \"test best\" uses all test videos and is an optimistic "
                    f"ceiling for this baseline.")
-    if any(k.startswith(f"oracle_{task}") for k in loaded):
+    oracles = [r for k, r in loaded.items() if k.startswith(f"oracle_{task}")]
+    if oracles:
+        n_seeds = max(len((r.get("system") or {}).get("seeds") or [0]) for r in oracles)
+        sds = [r["seed_sd"]["egoper.EDA_balanced_sweep"] for r in oracles if "seed_sd" in r]
+        seed_txt = (f"; noise rows pool {n_seeds} seeds, whose balanced EDA varies by "
+                    f"{min(sds) * 100:.1f} to {max(sds) * 100:.1f} pts (sd across seeds)"
+                    if sds else "; one seed")
         out.append("* Oracle: ground truth step labels as one hot scores through the same tracker "
                    "(no anomaly score). Noise p corrupts each step segment with probability p "
-                   "(delete, replace or insert a random step; seed 0). It bounds what the graph "
+                   f"(delete, replace or insert a random step{seed_txt}). It bounds what the graph "
                    "rules can catch with perfect recognition: slips, corrections and "
                    "modifications are invisible to it. Alert F1 rises with a little noise "
                    "because random alerts often land inside one of the many error intervals "

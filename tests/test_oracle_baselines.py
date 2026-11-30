@@ -24,6 +24,7 @@ def load_script(name: str):
 
 
 oracle = load_script("run_oracle_eval")
+plot_roc = load_script("plot_roc")
 baselines = load_script("run_baselines")
 table = load_script("make_results_table")
 
@@ -156,3 +157,24 @@ def test_split_counts_sweep_and_paired_bootstrap():
     better = M.paired_bootstrap(lambda i: vals[i].mean() + 0.1, lambda i: vals[i].mean(), 4, n=200)
     assert better["diff"] == pytest.approx(0.1) and better["p"] == 0.0
     assert M.alert_f1_from_counts(np.array([0, 3, 2])) == 0.0
+
+
+def test_oracle_seeds_pool_and_roc_svg(synth, tmp_path):
+    one = oracle.run_oracle(synth, "test", noise=0.3, seed=0)
+    pooled = oracle.run_oracle_seeds(synth, "test", 0.3, [0, 1, 2], n_boot=100)
+    assert pooled["system"]["seeds"] == [0, 1, 2] and "seed_sd" in pooled
+    n = len(one["per_video"])
+    assert len(pooled["per_video"]) == n
+    # counts pool three seeds per video: totals triple
+    assert sum(v["alert_counts"][0] + v["alert_counts"][2] for v in pooled["per_video"]) ==         3 * sum(v["alert_counts"][0] + v["alert_counts"][2] for v in one["per_video"])
+    lo, hi = pooled["egoper"]["EDA_balanced_sweep_ci95"]
+    assert lo <= pooled["egoper"]["EDA_balanced_sweep"] <= hi
+    clean = oracle.run_oracle_seeds(synth, "test", 0.0, [0, 1, 2])
+    assert clean["system"]["seeds"] == [0]  # no noise: runs once
+
+    (tmp_path / "oracle_quesadilla_noise0.json").write_text(json.dumps(clean, default=float))
+    curves = [("oracle", "#eda100", clean["egoper"]["micro_AUC"],
+               plot_roc._downsample(clean["roc"]["fpr"], clean["roc"]["tpr"]))]
+    svg = plot_roc.render_svg(curves, "ROC")
+    assert svg.startswith("<svg") and svg.count("<polyline") == 1 and "chance" in svg
+    assert len(plot_roc._downsample(list(range(1000)), list(range(1000)), 100)) == 101
