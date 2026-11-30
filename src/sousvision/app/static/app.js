@@ -10,7 +10,9 @@ let mode = null;          // "cook" | "teach" | null
 let teachLabel = 0;       // label tapped in Teach mode (0 = between steps)
 let recipe = null;        // current recipe JSON
 let nextT = 0;            // next video time to send a frame at (replay)
-let truth = null;         // ground truth for EgoPER replays
+let truth = null;         // known mistakes for sample videos
+let sent = [];            // frames sent this session (video source), to rebuild after seeking back
+let rebuilding = 0;       // replies still due from a rebuild; alerts stay quiet meanwhile
 let videos = [];
 let llmOn = false;        // server reads recipes with an LLM (slow, better ordering)
 
@@ -18,10 +20,24 @@ let llmOn = false;        // server reads recipes with an LLM (slow, better orde
 async function loadRecipes(select, quiet) {
   const r = await fetch("/api/recipes").then((x) => x.json());
   $("recipe").innerHTML = r.recipes.map((k) =>
-    `<option value="${k}">${k}${r.taught.includes(k) ? " (taught)" : ""}</option>`).join("");
+    `<option value="${k}">${recipeLabel(k)}${r.taught.includes(k) ? " (taught)" : ""}</option>`).join("");
   if (select) $("recipe").value = select;
   llmOn = r.llm;
   if (!quiet) setStatus(`Scorer: ${r.scorer}${r.vlm ? " + VLM" : ""}${r.llm ? ", recipes read by LLM" : ""}`);
+}
+
+// Friendly names: "egoper/tea" -> "Tea (sample)", "custom/garlic_pasta" -> "Garlic pasta"
+function recipeLabel(key) {
+  const [group, name] = key.includes("/") ? key.split("/") : ["", key];
+  const nice = name.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  return nice + ({ egoper: " (sample)", demo: " (demo)" }[group] || "");
+}
+
+// "tea_u1_a1_error_017" -> "Tea 17, with mistakes"
+function videoLabel(v) {
+  const n = Number(v.id.split("_").pop());
+  const task = v.task.replace(/^./, (c) => c.toUpperCase());
+  return `${task} ${isNaN(n) ? v.id : n}${v.error ? ", with mistakes" : ", clean run"}`;
 }
 
 async function showRecipe(key) {
@@ -30,8 +46,28 @@ async function showRecipe(key) {
 }
 
 function renderSteps(steps) {
-  $("steps").innerHTML = steps.map((s) => `<li class="${s.status}">${s.name}</li>`).join("");
+  const n = steps.length;
+  const fin = steps.filter((s) => s.status === "done" || s.status === "late").length;
+  const act = steps.findIndex((s) => s.status === "active");
+  $("progress").textContent = n ? (act >= 0 ? `Step ${act + 1} of ${n}` : `${fin} of ${n} done`) : "";
+  $("meterFill").style.width = n ? `${(100 * fin) / n}%` : "0";
+  ui.ring(n ? fin / n : 0);
+  const isDone = (s) => s.status === "done" || s.status === "late";
+  const fresh = steps.filter((s) => isDone(s) && prevStatus[s.id] && !isDone({ status: prevStatus[s.id] })).map((s) => s.id);
+  $("steps").innerHTML = steps.map((s) => `<li class="${s.status}${fresh.includes(s.id) ? " just" : ""}" data-id="${s.id}" tabindex="0" role="button" aria-expanded="${ui.open === s.id}"><span class="st-name">${s.name}</span><span class="st-tag">${({todo:"",active:"now",done:"done",skipped:"skipped",late:"late"})[s.status] || ""}</span>${ui.open === s.id ? ui.detail(s) : ""}</li>`).join("");
+  if (!quietNow && mode === "cook") {
+    for (const s of steps) if (s.status === "skipped" && prevStatus[s.id] && prevStatus[s.id] !== "skipped") ui.mark("skip", s.name);
+    for (const id of fresh) {
+      const s = steps.find((x) => x.id === id);
+      ui.mark(s.status === "late" ? "late" : "done", s.name);
+      const li = $("steps").querySelector(`[data-id="${id}"]`);
+      if (n && fin === n) ui.celebrate(null, true, "Recipe complete. Lovely work!");
+      else ui.celebrate(li, false, `${s.name}: done`);
+    }
+  }
+  prevStatus = Object.fromEntries(steps.map((s) => [s.id, s.status]));
 }
+let prevStatus = {};
 
 function renderEvents(events) {
   $("events").innerHTML = events.slice().reverse().map((e) =>
@@ -41,8 +77,9 @@ function renderEvents(events) {
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 const setStatus = (s) => { $("status").textContent = s; };
 
+let quietNow = false;     // true while handling a reply to a rebuild after seeking back
 function say(text, interrupt) {
-  if (!$("voice").checked || !("speechSynthesis" in window)) return;
+  if (quietNow || !$("voice").checked || !("speechSynthesis" in window)) return;
   if (interrupt) speechSynthesis.cancel();
   speechSynthesis.speak(new SpeechSynthesisUtterance(text));
 }
@@ -57,7 +94,7 @@ function renderNext(msg) {
       ? "All steps done." : "";
     box.classList.toggle("hidden", !box.innerHTML);
   } else {
-    box.innerHTML = "Next: " + next.map((s) =>
+    box.innerHTML = `<span class="next-label">Next</span> ` + next.map((s) =>
       `<span class="${s.owed ? "owed" : ""}">${s.owed ? "go back and " : ""}${s.name}</span>`).join(" or ");
     box.classList.remove("hidden");
   }
@@ -71,9 +108,12 @@ function renderNext(msg) {
 }
 
 function alertUser(e) {
+  if (quietNow) return;
   const b = $("banner");
   b.innerHTML = `${e.message}${e.suggestion ? `<small>${e.suggestion}</small>` : ""}`;
+  b.classList.add("hidden"); void b.offsetWidth;   // restart the drop-in and shake
   b.classList.remove("hidden");
+  ui.mark("bad", e.message);
   clearTimeout(b._t);
   b._t = setTimeout(() => b.classList.add("hidden"), 8000);
   say(`${e.message} ${e.suggestion || ""}`, true);
@@ -94,16 +134,18 @@ function onMessage(msg) {
   }
   if (msg.type === "teach_error") return setStatus(`Teaching failed: ${msg.detail}`);
 
+  quietNow = rebuilding > 0;
+  if (quietNow) rebuilding--;
   renderSteps(msg.steps);
   renderEvents(msg.events);
   renderNext(msg);
   if (msg.scorer) {
-    setStatus(`Scorer: ${msg.scorer}`);
+    if (!quietNow) setStatus(`Scorer: ${msg.scorer}`);
     doneIds = new Set();
     if (msg.next && msg.next.length) say(`Let's start. First, ${msg.next[0].name}.`, true);
   }
   const active = msg.steps.find((s) => s.status === "active");
-  $("now").textContent = active ? `Now: ${active.name}` : "Waiting for the next step";
+  ui.setNow(active ? active.name : "Waiting for the next step");
   if (msg.tick) {
     const l = msg.tick.latency_ms;
     $("latency").textContent = `${(l.encode + l.decide).toFixed(0)} ms${msg.tick.escalated ? " (VLM)" : ""}`;
@@ -111,7 +153,7 @@ function onMessage(msg) {
   }
   for (const e of msg.events_new || []) if (e.is_error) alertUser(e);
   if (msg.type === "summary") {
-    $("now").textContent = "Session finished";
+    ui.setNow("Session finished");
     if (!(msg.events_new || []).some((e) => e.is_error) && !msg.events.length) {
       setStatus("Session finished with no mistakes found.");
     }
@@ -167,7 +209,29 @@ function sendFrame(extra) {
   const jpeg = grabFrame();
   if (jpeg && ws && ws.readyState === 1 && ws.bufferedAmount < 2e6) {
     ws.send(JSON.stringify({ jpeg, ...extra }));
+    return jpeg;
   }
+  return null;
+}
+
+// Seeking a video. Back: restart the session and silently resend the frames
+// already seen before the new position, so the checklist matches it. Forward:
+// just continue from there (the skipped part was not watched).
+function onSeeked() {
+  const v = $("video");
+  if (mode !== "cook" || !usingVideo() || !ws || ws.readyState !== 1) return;
+  const target = v.currentTime;
+  const last = sent.length ? sent[sent.length - 1].t : 0;
+  if (target < last - 0.5) {
+    sent = sent.filter((f) => f.t < target);
+    rebuilding = sent.length + 1;  // one reply for "start", one per frame
+    ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value }));
+    for (const f of sent) ws.send(JSON.stringify({ type: "frame", t: f.t, jpeg: f.jpeg }));
+    $("banner").classList.add("hidden");
+    ui.trimTimeline(target);
+    setStatus(`Jumped back to ${fmt(target)}. Tracking restarted from there.`);
+  }
+  nextT = Math.floor(target);
 }
 
 // One frame per second of source time. For video files this follows the video
@@ -181,7 +245,10 @@ function startFrameLoop() {
       nextT = Math.floor(v.currentTime) + 1;
       const t = v.currentTime;
       if (mode === "teach") sendFrame({ type: "teach_frame", label: teachLabel });
-      else sendFrame({ type: "frame", t });
+      else {
+        const jpeg = sendFrame({ type: "frame", t });
+        if (jpeg) sent.push({ t, jpeg });
+      }
       markTruth(t);
     } else if (mode === "teach") {
       sendFrame({ type: "teach_frame", label: teachLabel });
@@ -205,11 +272,14 @@ function setRunning(running) {
   $("stop").disabled = !running || mode === "teach";
   $("recipe").disabled = running;
   $("source").disabled = running;
+  document.body.classList.toggle("running", running);
 }
 
 // ------------------------------------------------------------------ cooking
 async function startCooking() {
   mode = "cook";
+  sent = []; rebuilding = 0;
+  ui.resetTimeline();
   await startSource();
   openSocket(() => {
     ws.send(JSON.stringify({ type: "start", recipe: $("recipe").value }));
@@ -282,8 +352,8 @@ function endTeach(save) {
 // ------------------------------------------------------------------ replay videos
 async function loadVideos() {
   videos = (await fetch("/api/videos").then((x) => x.json())).videos;
-  $("videoList").innerHTML = `<option value="">EgoPER video...</option>` + videos.map((v) =>
-    `<option value="${v.id}">${v.id}${v.error ? " (has errors)" : ""}</option>`).join("");
+  $("videoList").innerHTML = `<option value="">Sample video...</option>` + videos.map((v) =>
+    `<option value="${v.id}">${videoLabel(v)}</option>`).join("");
 }
 
 async function pickVideo() {
@@ -292,6 +362,7 @@ async function pickVideo() {
   const pick = videos.find((x) => x.id === $("videoList").value);
   if (!pick) return;
   $("videoFile").value = "";
+  $("videoFileName").textContent = "Own video";
   if ([...$("recipe").options].some((o) => o.value === pick.recipe)) {
     $("recipe").value = pick.recipe;
     await showRecipe(pick.recipe);
@@ -321,16 +392,30 @@ function markTruth(t) {
 let edSource = "manual";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-async function readRecipeFile() {
-  const f = $("recipeFile").files[0];
+function openAddPanel() {
+  $("addPanel").classList.remove("hidden");
+  $("addPanel").scrollIntoView({ behavior: "smooth" });
+}
+const closeAddPanel = () => $("addPanel").classList.add("hidden");
+
+// A recipe file: JSON in our format goes straight to the editor; PDF, .txt and
+// .md become text in the paste box (so the cook sees what was read), then parse.
+async function readRecipeFile(f) {
+  f = f || $("recipeFile").files[0];
   if (!f) return;
   if (!$("newName").value) $("newName").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
-  const text = await f.text();
   if (f.name.toLowerCase().endsWith(".json")) {
-    try { return parseRecipe({ recipe: JSON.parse(text) }); }
+    try { return parseRecipe({ recipe: JSON.parse(await f.text()) }); }
     catch (e) { return setStatus(`That JSON file could not be read: ${e.message}`); }
   }
-  $("newText").value = text;
+  setStatus(`Reading ${f.name}...`);
+  const form = new FormData();
+  form.append("file", f);
+  const r = await fetch("/api/recipe_text", { method: "POST", body: form });
+  const d = await r.json();
+  if (!r.ok) return setStatus(d.detail);
+  $("newText").value = d.text;
+  await parseRecipe();
 }
 
 async function parseRecipe(body) {
@@ -357,7 +442,7 @@ function openEditor(d) {
   $("edSteps").innerHTML = "";
   d.steps.forEach(addEditorRow);
   $("editor").classList.remove("hidden");
-  $("addBox").open = false;
+  closeAddPanel();
   $("editor").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -370,8 +455,16 @@ function addEditorRow(s) {
       <label><input type="checkbox" class="ed-rep" ${s.repeatable ? "checked" : ""}> repeats</label>
       <button class="ed-up" title="Move up">↑</button><button class="ed-down" title="Move down">↓</button>
       <button class="ed-del" title="Remove">✕</button>
-    </span>`;
+    </span>
+    <details class="ed-recovery"${s.if_skipped || s.fix ? " open" : ""}>
+      <summary>If this goes wrong</summary>
+      <input class="ed-ifskip" value="${esc(s.if_skipped || "")}" placeholder="What happens if it's skipped (e.g. the pasta tastes flat)">
+      <input class="ed-fix" value="${esc(s.fix || "")}" placeholder="How to save the dish if it's too late (e.g. salt the sauce instead)">
+    </details>`;
   li.dataset.description = s.description && s.description !== s.name ? s.description : "";
+  // recovery knowledge (not editable here yet) travels with the row through reorders
+  li.dataset.extra = JSON.stringify({ key: s.key ?? s.id ?? null, if_skipped: s.if_skipped || "",
+                                      fix: s.fix || "", fixable_until: s.fixable_until ?? null });
   li.querySelector(".ed-up").onclick = () => li.previousElementSibling && li.parentNode.insertBefore(li, li.previousElementSibling);
   li.querySelector(".ed-down").onclick = () => li.nextElementSibling && li.parentNode.insertBefore(li.nextElementSibling, li);
   li.querySelector(".ed-del").onclick = () => li.remove();
@@ -381,6 +474,9 @@ function addEditorRow(s) {
 
 async function saveRecipe() {
   const steps = [...$("edSteps").children].map((li, i) => ({
+    ...JSON.parse(li.dataset.extra || "{}"),
+    if_skipped: li.querySelector(".ed-ifskip").value,
+    fix: li.querySelector(".ed-fix").value,
     name: li.querySelector(".ed-name").value,
     description: li.dataset.description || "",
     repeatable: li.querySelector(".ed-rep").checked,
@@ -424,7 +520,12 @@ $("stop").onclick = finishSession;
 $("teachFinish").onclick = () => endTeach(true);
 $("teachCancel").onclick = () => endTeach(false);
 $("parse").onclick = () => parseRecipe();
-$("recipeFile").onchange = readRecipeFile;
+$("recipeFile").onchange = () => readRecipeFile();
+$("addRecipe").onclick = openAddPanel;
+$("addCancel").onclick = closeAddPanel;
+$("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); readRecipeFile(e.dataTransfer.files[0]); };
 $("edAdd").onclick = () => addEditorRow().querySelector(".ed-name").focus();
 $("edSave").onclick = saveRecipe;
 $("edCancel").onclick = () => $("editor").classList.add("hidden");
@@ -433,8 +534,108 @@ $("forget").onclick = forget;
 $("recipe").onchange = (e) => showRecipe(e.target.value);
 $("source").onchange = () => $("videoPick").classList.toggle("hidden", !usingVideo());
 $("videoList").onchange = pickVideo;
-$("videoFile").onchange = () => { $("videoList").value = ""; truth = null; $("truthBox").classList.add("hidden"); };
+$("videoFile").onchange = () => {
+  const f = $("videoFile").files[0];
+  $("videoFileName").textContent = f ? f.name : "Own video";
+  $("videoList").value = ""; truth = null; $("truthBox").classList.add("hidden"); };
 $("speed").onchange = () => { $("video").playbackRate = Number($("speed").value); };
+$("video").addEventListener("seeked", onSeeked);
+
+// ------------------------------------------------------------------ UI delight (display only; sends nothing)
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ui = {
+  open: null,
+  ring(frac) {
+    const c = $("ringFg"), full = 169.6, off = full * (1 - frac);
+    if (c.style.strokeDashoffset && Number(c.style.strokeDashoffset) > off + 0.5) {
+      const r = c.closest("svg"); r.classList.remove("bump"); void r.getBBox(); r.classList.add("bump");
+    }
+    c.style.strokeDashoffset = off;
+  },
+  detail(s) {
+    const r = recipe && recipe.steps.find((x) => x.id === s.id);
+    const d = (r && r.description && r.description !== r.name) ? r.description : "";
+    const say = { todo: "Not started yet.", active: "Happening now.", done: "Done.", late: "Done, but later than expected.",
+                  skipped: "Looks skipped. Go back to it if you can." }[s.status] || "";
+    return `<span class="st-more">${d ? esc(d) + " " : ""}${say}</span>`;
+  },
+  setNow(text) {
+    const el = $("now");
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
+  },
+  clock() { const v = $("video"); return usingVideo() ? v.currentTime : (Date.now() - (ui.t0 || Date.now())) / 1000; },
+  resetTimeline() { ui.t0 = Date.now(); $("timeline").innerHTML = ""; $("timeline").classList.add("hidden"); },
+  trimTimeline(t) { $("timeline").querySelectorAll(".tl").forEach((x) => Number(x.dataset.t) >= t && x.remove());
+    $("timeline").classList.toggle("hidden", !$("timeline").children.length); },
+  mark(kind, label) {
+    if (quietNow) return;
+    const t = ui.clock(), el = document.createElement("span");
+    el.className = `tl ${kind}`; el.dataset.t = t;
+    el.textContent = kind === "done" ? "✓" : kind === "late" ? "✓" : "!";
+    el.title = `${fmt(t)} ${label}`;
+    $("timeline").appendChild(el); $("timeline").classList.remove("hidden");
+    el.scrollIntoView({ block: "nearest", inline: "end" });
+  },
+  celebrate(anchor, big, text) {
+    const ch = $("cheer");
+    ch.textContent = text; ch.classList.toggle("big", big);
+    ch.classList.add("hidden"); void ch.offsetWidth; ch.classList.remove("hidden");
+    clearTimeout(ch._t); ch._t = setTimeout(() => ch.classList.add("hidden"), big ? 4000 : 1800);
+    if (calm()) return;
+    const box = (anchor || $("ringFg")).getBoundingClientRect();
+    const x0 = big ? innerWidth / 2 : box.left + 22, y0 = big ? innerHeight * 0.4 : box.top + box.height / 2;
+    const colors = ["var(--basil)", "var(--sun)", "var(--tomato)", "#7c5cff", "#2bb7e8"];
+    const n = big ? 90 : 18;
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement("i"), a = Math.random() * Math.PI * 2, d = (big ? 180 : 60) + Math.random() * (big ? 260 : 70);
+      b.className = "bit";
+      b.style.cssText = `left:${x0}px;top:${y0}px;background:${colors[i % colors.length]};--x:${Math.cos(a) * d}px;` +
+        `--y:${Math.sin(a) * d + (big ? 160 : 30)}px;--r:${Math.random() * 720 - 360}deg;--d:${big ? 1400 + Math.random() * 600 : 700 + Math.random() * 300}ms`;
+      $("fx").appendChild(b);
+      setTimeout(() => b.remove(), 2200);
+    }
+  },
+};
+
+// checklist: tap a step to see its details
+const toggleStep = (li) => {
+  if (!li) return;
+  const id = Number(li.dataset.id);
+  ui.open = ui.open === id ? null : id;
+  const s = { id, status: [...li.classList].find((c) => ["todo", "active", "done", "skipped", "late"].includes(c)) || "todo" };
+  $("steps").querySelectorAll(".st-more").forEach((x) => x.remove());
+  $("steps").querySelectorAll("li").forEach((x) => x.setAttribute("aria-expanded", "false"));
+  if (ui.open === id) { li.insertAdjacentHTML("beforeend", ui.detail(s)); li.setAttribute("aria-expanded", "true"); }
+};
+$("steps").addEventListener("click", (e) => toggleStep(e.target.closest("li")));
+$("steps").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleStep(e.target.closest("li")); }
+});
+
+// shortcuts + help popover
+const help = (show) => {
+  const on = show ?? $("helpPop").classList.contains("hidden");
+  $("helpPop").classList.toggle("hidden", !on);
+  $("helpBtn").setAttribute("aria-expanded", String(on));
+};
+$("helpBtn").onclick = (e) => { e.stopPropagation(); help(); };
+document.addEventListener("click", (e) => { if (!e.target.closest("#helpPop")) help(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const v = $("video");
+  if (e.key === " " && !e.target.closest?.("button, li, a")) {
+    if (usingVideo() && v.src) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+  } else if (e.key === "n" || e.key === "N") {
+    $("voice").checked = !$("voice").checked;
+    if (!$("voice").checked && "speechSynthesis" in window) speechSynthesis.cancel();
+    setStatus(`Voice ${$("voice").checked ? "on" : "off"}.`);
+  } else if ((e.key === "s" || e.key === "S") && !$("start").disabled) {
+    $("start").click();
+  } else if (e.key === "?") help();
+  else if (e.key === "Escape") help(false);
+});
 
 loadRecipes().then(() => $("recipe").value && showRecipe($("recipe").value));
 loadVideos();

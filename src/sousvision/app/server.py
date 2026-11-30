@@ -34,7 +34,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -148,6 +148,36 @@ class ParseRequest(BaseModel):
     name: str = "my recipe"
     text: str | None = None     # recipe text (pasted or from a .txt/.md file)
     recipe: dict | None = None  # or a recipe JSON file in our StepGraph format
+
+
+MAX_UPLOAD = 10 * 1024 * 1024
+
+
+def pdf_text(data: bytes) -> str:
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data))
+    return "\n".join((page.extract_text() or "") for page in reader.pages)
+
+
+@app.post("/api/recipe_text")
+async def recipe_text(file: UploadFile = File(...)):
+    """Text of an uploaded recipe file (.pdf, .txt, .md), for the paste box.
+    The cook sees the text, can trim it, then it goes through /api/parse."""
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "file is larger than 10 MB")
+    name = (file.filename or "").lower()
+    try:
+        if name.endswith(".pdf") or data[:5] == b"%PDF-":
+            text = await asyncio.to_thread(pdf_text, data)
+        else:
+            text = data.decode("utf-8", errors="replace")
+    except Exception as e:  # corrupt or encrypted PDF
+        raise HTTPException(400, f"could not read the file: {e}")
+    text = re.sub(r"[ \t]+\n", "\n", text).strip()
+    if not text:
+        raise HTTPException(400, "no text found in the file (a scanned PDF needs OCR)")
+    return {"text": text}
 
 
 @app.post("/api/parse")

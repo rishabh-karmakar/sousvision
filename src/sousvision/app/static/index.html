@@ -3,99 +3,179 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>SousVision</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>SousVision</h1>
-    <div class="controls">
-      <label>Recipe <select id="recipe"></select></label>
-      <label>Source
-        <select id="source">
-          <option value="camera">Camera</option>
-          <option value="video">Video file</option>
-        </select>
-      </label>
-      <span id="videoPick" class="hidden">
-        <select id="videoList"></select>
-        <input type="file" id="videoFile" accept="video/*">
-        <select id="speed" title="Playback speed">
-          <option value="1">1x</option><option value="2">2x</option><option value="4">4x</option>
-        </select>
-      </span>
-      <button id="start">Start cooking</button>
-      <button id="teach" title="Do the recipe once and tap each step so SousVision learns your kitchen">Teach</button>
-      <button id="stop" disabled>Finish</button>
-      <label class="toggle"><input type="checkbox" id="voice" checked> Voice</label>
+  <header class="topbar">
+    <div class="bar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="22" r="15" fill="var(--sun)"/>
+          <circle cx="20" cy="22" r="9" fill="var(--panel)"/>
+          <circle cx="20" cy="22" r="5" fill="var(--basil)"/>
+          <path d="M20 3c3 3 3 6 0 9-3-3-3-6 0-9z" fill="var(--basil)"/>
+        </svg>
+        <h1>Sous<span>Vision</span></h1>
+      </div>
+      <div class="session">
+        <button id="teach" class="btn ghost" title="Do the recipe once and tap each step so SousVision learns your kitchen">Teach</button>
+        <button id="start" class="btn go">Start cooking</button>
+        <button id="stop" class="btn dark" disabled>Finish</button>
+        <label class="toggle" title="Speak steps and alerts aloud (N)"><input type="checkbox" id="voice" checked><span class="sw" aria-hidden="true"></span><span>Voice</span></label>
+        <button id="helpBtn" class="btn icon" aria-label="Keyboard shortcuts" aria-expanded="false" aria-controls="helpPop">?</button>
+        <div id="helpPop" class="pop hidden" role="dialog" aria-label="Keyboard shortcuts">
+          <p class="pop-title">Shortcuts</p>
+          <dl>
+            <dt><kbd>Space</kbd></dt><dd>Play or pause the video</dd>
+            <dt><kbd>N</kbd></dt><dd>Voice on or off</dd>
+            <dt><kbd>S</kbd></dt><dd>Start cooking</dd>
+            <dt><kbd>?</kbd></dt><dd>Show this list</dd>
+            <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+    <div class="setup">
+      <div class="group">
+        <label class="field"><span>Recipe</span> <select id="recipe"></select></label>
+        <button id="addRecipe" class="btn add-btn" title="Upload a recipe file or paste a recipe">+ Add recipe</button>
+      </div>
+      <div class="group">
+        <label class="field"><span>Source</span>
+          <select id="source">
+            <option value="camera">Camera</option>
+            <option value="video">Video file</option>
+          </select>
+        </label>
+        <span id="videoPick" class="hidden">
+          <select id="videoList" aria-label="Sample video"></select>
+          <label class="file-btn" title="Play your own video file">
+            <input type="file" id="videoFile" accept="video/*">
+            <span id="videoFileName">Own video</span>
+          </label>
+          <select id="speed" title="Playback speed" aria-label="Playback speed">
+            <option value="1">1x</option><option value="2">2x</option><option value="4">4x</option>
+          </select>
+        </span>
+      </div>
     </div>
   </header>
 
   <main>
-    <section>
+    <section class="stage">
       <div class="camera">
         <video id="video" autoplay playsinline muted></video>
-        <div id="banner" class="banner hidden"></div>
+        <div id="intro" class="intro">
+          <svg class="intro-art" viewBox="0 0 220 150" aria-hidden="true">
+            <ellipse cx="110" cy="138" rx="80" ry="8" fill="rgba(0,0,0,.12)"/>
+            <g class="steam"><path d="M86 40c-8-10 8-16 0-28" /><path d="M110 36c-8-10 8-16 0-28"/><path d="M134 40c-8-10 8-16 0-28"/></g>
+            <rect x="40" y="58" width="140" height="18" rx="9" fill="var(--tomato)"/>
+            <path d="M48 76h124l-10 52a10 10 0 0 1-10 8H68a10 10 0 0 1-10-8z" fill="var(--tomato)"/>
+            <path d="M58 92h104" stroke="#fff" stroke-opacity=".5" stroke-width="6" stroke-linecap="round"/>
+            <rect x="10" y="62" width="34" height="10" rx="5" fill="var(--ink-soft)"/>
+            <rect x="176" y="62" width="34" height="10" rx="5" fill="var(--ink-soft)"/>
+            <circle cx="92" cy="110" r="5" fill="#fff"/><circle cx="128" cy="110" r="5" fill="#fff"/>
+            <path d="M100 120q10 8 20 0" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>
+            <circle class="blink" cx="186" cy="30" r="10" fill="var(--sun)"/>
+            <path d="M28 30l4 8 8 4-8 4-4 8-4-8-8-4 8-4z" fill="var(--basil)"/>
+          </svg>
+          <p class="intro-title">Ready when you are</p>
+          <ol>
+            <li><b>Pick a recipe</b> or tap <b>+ Add recipe</b> to paste or upload your own.</li>
+            <li><b>Teach</b> once: cook it in your kitchen and tap each step as you start it.</li>
+            <li><b>Start cooking.</b> SousVision follows along and speaks up if something is missed.</li>
+          </ol>
+        </div>
+        <div id="banner" class="banner hidden" role="alert"></div>
         <div class="hud">
-          <span id="now">Not started</span>
           <span id="guess"></span>
           <span id="latency"></span>
         </div>
       </div>
-      <div id="next" class="next hidden"></div>
+      <div class="now-card" aria-live="polite">
+        <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="27" class="ring-bg"/>
+          <circle cx="32" cy="32" r="27" class="ring-fg" id="ringFg"/>
+        </svg>
+        <div class="now-body">
+          <div class="now-head">
+            <span class="eyebrow">Now</span>
+            <span id="progress" class="progress-label"></span>
+          </div>
+          <span id="now">Not started</span>
+          <div class="meter" aria-hidden="true"><span id="meterFill"></span></div>
+        </div>
+      </div>
+      <div id="next" class="next hidden" aria-live="polite"></div>
+      <div id="timeline" class="timeline hidden" aria-label="Session timeline"></div>
       <div id="teachPanel" class="teach hidden">
         <p>Teach mode: tap the step you are doing right now. Tap <b>Between steps</b> while you move things around.</p>
         <div id="teachSteps" class="teach-steps"></div>
         <div class="teach-actions">
           <span id="teachInfo"></span>
-          <button id="teachFinish">Finish teaching</button>
-          <button id="teachCancel">Cancel</button>
+          <button id="teachFinish" class="btn go primary">Finish teaching</button>
+          <button id="teachCancel" class="btn">Cancel</button>
         </div>
       </div>
       <p id="status" class="status"></p>
     </section>
 
-    <aside>
-      <h2>Recipe</h2>
-      <ol id="steps"></ol>
+    <aside class="rail">
+      <section id="addPanel" class="card add-panel hidden">
+        <h2>Add a recipe</h2>
+        <input id="newName" placeholder="Recipe name (optional)" aria-label="Recipe name">
+        <div class="drop" id="drop">
+          <b>Upload a recipe</b> (PDF, .txt, .md or .json)
+          <input type="file" id="recipeFile" accept=".pdf,.txt,.md,.json,application/pdf,text/plain,application/json">
+          <small>or drop the file here</small>
+        </div>
+        <p class="or">or paste it</p>
+        <textarea id="newText" rows="9" aria-label="Recipe text" placeholder="Paste any recipe: numbered steps, a recipe website's instructions, or plain sentences."></textarea>
+        <div class="editor-actions">
+          <button id="parse" class="btn go primary">Read recipe</button>
+          <button id="addCancel" class="btn">Close</button>
+        </div>
+      </section>
 
-      <h2>Alerts</h2>
-      <ul id="events"></ul>
-
-      <div id="truthBox" class="hidden">
-        <h2>Ground truth (EgoPER annotation)</h2>
-        <ul id="truth"></ul>
-      </div>
-
-      <details id="addBox">
-        <summary>Add a recipe</summary>
-        <input id="newName" placeholder="Recipe name">
-        <label class="file">Upload a recipe file (.txt, .md or .json)
-          <input type="file" id="recipeFile" accept=".txt,.md,.json,text/plain,application/json">
-        </label>
-        <textarea id="newText" rows="8" placeholder="...or paste any recipe here: numbered steps, a web page's instructions, or plain sentences."></textarea>
-        <button id="parse">Read recipe</button>
-      </details>
-
-      <div id="editor" class="editor hidden">
+      <div id="editor" class="card editor hidden">
         <h2>Check the steps</h2>
         <p class="small">One visible action per step. Tick <b>any order</b> when a step does not have to wait for the one above it.</p>
-        <input id="edName" placeholder="Recipe name">
+        <input id="edName" placeholder="Recipe name" aria-label="Recipe name">
         <ol id="edSteps"></ol>
-        <button id="edAdd">+ Add step</button>
+        <button id="edAdd" class="btn add-btn">+ Add step</button>
         <div class="editor-actions">
-          <button id="edSave" class="primary">Save recipe</button>
-          <button id="edCancel">Cancel</button>
+          <button id="edSave" class="btn go primary">Save recipe</button>
+          <button id="edCancel" class="btn">Cancel</button>
         </div>
       </div>
 
-      <p class="small">
-        <a href="#" id="editRecipe">Edit this recipe</a> ·
-        <a href="#" id="forget">Forget what was taught</a>
-      </p>
+      <section class="card">
+        <div class="card-head">
+          <h2>Recipe</h2>
+          <span class="links">
+            <a href="#" id="editRecipe">Edit steps</a>
+            <a href="#" id="forget">Forget teaching</a>
+          </span>
+        </div>
+        <ol id="steps"></ol>
+      </section>
+
+      <section class="card">
+        <h2>Alerts</h2>
+        <ul id="events"></ul>
+      </section>
+
+      <section id="truthBox" class="card hidden">
+        <h2>Mistakes in this video</h2>
+        <ul id="truth"></ul>
+      </section>
     </aside>
   </main>
 
+  <div id="fx" class="fx" aria-hidden="true"></div>
+  <div id="cheer" class="cheer hidden" role="status"></div>
   <canvas id="grab" hidden></canvas>
   <script src="/static/app.js"></script>
 </body>
