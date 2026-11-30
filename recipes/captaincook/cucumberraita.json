@@ -1,0 +1,189 @@
+{
+  "name": "captaincook_cucumberraita",
+  "source": "captaincook4d",
+  "steps": [
+    {
+      "id": 1,
+      "name": "1/4 teaspoon of red chilli powder to the bowl",
+      "description": "1/4 teaspoon of red chilli powder to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 2,
+      "name": "Peel the cucumber",
+      "description": "Peel the cucumber",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 3,
+      "name": "In a mixing bowl, whisk 1 cup of chilled curd until smooth. Use fresh homemade or packaged curd",
+      "description": "In a mixing bowl, whisk 1 cup of chilled curd until smooth. Use fresh homemade or packaged curd",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 4,
+      "name": "1/4 teaspoon salt to the bowl",
+      "description": "1/4 teaspoon salt to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 5,
+      "name": "Chop or grate the cucumber",
+      "description": "Chop or grate the cucumber",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 6,
+      "name": "Combine all the ingredients in the bowl",
+      "description": "Combine all the ingredients in the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 7,
+      "name": "Add 1 tablespoon of chopped cilantro leaves to the bowl",
+      "description": "Add 1 tablespoon of chopped cilantro leaves to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 8,
+      "name": "Add 1 teaspoon of cumin powder to the bowl",
+      "description": "Add 1 teaspoon of cumin powder to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 9,
+      "name": "Rinse 1 medium sized cucumber",
+      "description": "Rinse 1 medium sized cucumber",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 10,
+      "name": "Add the chopped or grated cucumber to the whisked curd",
+      "description": "Add the chopped or grated cucumber to the whisked curd",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 11,
+      "name": "1/2 teaspoon of chaat masala powder to the bowl",
+      "description": "1/2 teaspoon of chaat masala powder to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    }
+  ],
+  "edges": [
+    [
+      9,
+      2
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      1,
+      6
+    ],
+    [
+      10,
+      6
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      11,
+      6
+    ],
+    [
+      7,
+      6
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      5,
+      10
+    ],
+    [
+      3,
+      10
+    ],
+    [
+      3,
+      1
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      3,
+      7
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      3,
+      11
+    ]
+  ]
+}

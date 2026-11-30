@@ -1,0 +1,184 @@
+{
+  "name": "captaincook_microwaveeggsandwich",
+  "source": "captaincook4d",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Pour 1 egg into the ramekin cup",
+      "description": "Pour 1 egg into the ramekin cup",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 2,
+      "name": "Place the egg from the cup over the lettuce",
+      "description": "Place the egg from the cup over the lettuce",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 3,
+      "name": "Coat a 6-oz. ramekin cup with cooking spray",
+      "description": "Coat a 6-oz. ramekin cup with cooking spray",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 4,
+      "name": "Microwave the ramekin cup uncovered on high for 30 seconds",
+      "description": "Microwave the ramekin cup uncovered on high for 30 seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 5,
+      "name": "Sprinkle 1 tablespoon of cheese on cup",
+      "description": "Sprinkle 1 tablespoon of cheese on cup",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 6,
+      "name": "Top cup with 1 tablespoon of salsa",
+      "description": "Top cup with 1 tablespoon of salsa",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 7,
+      "name": "Replace the top of the English muffin",
+      "description": "Replace the top of the English muffin",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 8,
+      "name": "Continue to Microwave for 15-30 more seconds or until the egg is almost set",
+      "description": "Continue to Microwave for 15-30 more seconds or until the egg is almost set",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 9,
+      "name": "Line the bottom piece of the English muffin with lettuce",
+      "description": "Line the bottom piece of the English muffin with lettuce",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 10,
+      "name": "Microwave just until cheese melts, about 10 seconds",
+      "description": "Microwave just until cheese melts, about 10 seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 11,
+      "name": "Stir the ramekin cup",
+      "description": "Stir the ramekin cup",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 12,
+      "name": "Cut the English muffin into two pieces with a knife",
+      "description": "Cut the English muffin into two pieces with a knife",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    }
+  ],
+  "edges": [
+    [
+      3,
+      1
+    ],
+    [
+      10,
+      2
+    ],
+    [
+      9,
+      2
+    ],
+    [
+      1,
+      4
+    ],
+    [
+      6,
+      5
+    ],
+    [
+      8,
+      6
+    ],
+    [
+      2,
+      7
+    ],
+    [
+      11,
+      8
+    ],
+    [
+      12,
+      9
+    ],
+    [
+      5,
+      10
+    ],
+    [
+      4,
+      11
+    ]
+  ]
+}
