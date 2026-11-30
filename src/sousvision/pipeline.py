@@ -46,6 +46,8 @@ class SousVision:
         self.recent_jpegs: deque[bytes] = deque(maxlen=3)
         if scorer.labels != self.tracker.labels:
             raise ValueError("scorer and tracker label orders differ")
+        if hasattr(scorer, "reset"):  # temporal pooling buffers start fresh each session
+            scorer.reset()
 
     # ---- live path ----
     def process_image(self, image, t: float, jpeg: bytes | None = None) -> TickResult:
