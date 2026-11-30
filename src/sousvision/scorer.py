@@ -80,6 +80,11 @@ class TextScorer:
 class PrototypeStats:
     mean: float
     std: float
+    # set by scripts/calibrate_anomaly.py from held out normal frames: the z score at
+    # the calibration quantile for this step, and the slope of the logistic. With
+    # them, anomaly 0.5 means "as unusual as that quantile of normal frames".
+    z_cal: float | None = None
+    slope: float = 1.0
 
 
 class PrototypeScorer:
@@ -101,13 +106,23 @@ class PrototypeScorer:
         sims = np.array([self._max_sim(e, lab) for lab in self.labels])
         return softmax(sims, self.temperature)
 
-    def anomaly(self, emb: np.ndarray, label: int) -> float | None:
+    def z_score(self, emb: np.ndarray, label: int) -> float | None:
+        """Distance to the step's nearest prototype, in std units of its training frames."""
         if label not in self.protos or label not in self.stats:
             return None
         d = 1.0 - self._max_sim(l2n(emb), label)
         st = self.stats[label]
-        z = (d - st.mean) / max(st.std, 1e-4)
-        return float(1.0 / (1.0 + np.exp(-(z - 2.0))))  # ~0.5 at two std above normal
+        return float((d - st.mean) / max(st.std, 1e-4))
+
+    def anomaly(self, emb: np.ndarray, label: int) -> float | None:
+        z = self.z_score(emb, label)
+        if z is None:
+            return None
+        st = self.stats[label]
+        z_cal = getattr(st, "z_cal", None)  # files saved before calibration lack it
+        if z_cal is None:
+            return float(1.0 / (1.0 + np.exp(-(z - 2.0))))  # ~0.5 at two std above normal
+        return float(1.0 / (1.0 + np.exp(-getattr(st, "slope", 1.0) * (z - z_cal))))
 
     # -------- build and io --------
     @classmethod
@@ -133,7 +148,9 @@ class PrototypeScorer:
     def save(self, path: str | Path) -> None:
         np.savez(path, labels=np.array(self.labels),
                  **{f"proto_{k}": v for k, v in self.protos.items()},
-                 **{f"stat_{k}": np.array([s.mean, s.std]) for k, s in self.stats.items()},
+                 **{f"stat_{k}": np.array([s.mean, s.std] + (
+                     [] if getattr(s, "z_cal", None) is None else [s.z_cal, s.slope]))
+                    for k, s in self.stats.items()},
                  temperature=np.array(self.temperature))
 
     @classmethod
