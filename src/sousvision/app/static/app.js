@@ -142,7 +142,10 @@ function onMessage(msg) {
   renderEvents(msg.events);
   renderNext(msg);
   if (msg.scorer) {
-    if (!quietNow) setStatus(`Scorer: ${msg.scorer}`);
+    // an untaught recipe falls back to zero shot text, which recognises few steps
+    if (!quietNow) setStatus(msg.scorer.startsWith("text") && mode === "cook" && !usingVideo()
+      ? "This recipe isn't taught yet, so step recognition will be weak. For a demo, press Finish, then Teach and cook it once first."
+      : `Scorer: ${msg.scorer}`);
     doneIds = new Set();
     if (msg.next && msg.next.length) say(`Let's start. First, ${msg.next[0].name}.`, true);
   }
@@ -172,7 +175,7 @@ function grabFrame() {
   c.width = Math.round(v.videoWidth * s);
   c.height = Math.round(v.videoHeight * s);
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.8);
+  return c.toDataURL("image/jpeg", 0.92);  // closer to the frames the models were trained on
 }
 
 async function startSource() {
@@ -189,17 +192,43 @@ async function startSource() {
     nextT = 0;
     await v.play();
   } else {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false,
-    });
-    v.removeAttribute("src");
-    v.controls = false;
-    v.srcObject = stream;
+    await openCamera();
   }
+}
+
+const CAMERA = { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false };
+let cameraLost = false, cameraRetry = null;
+
+async function openCamera() {
+  const v = $("video");
+  stream = await navigator.mediaDevices.getUserMedia(CAMERA);
+  v.removeAttribute("src");
+  v.controls = false;
+  v.srcObject = stream;
+  cameraLost = false;
+  // a camera that is unplugged, taken by another app or put to sleep ends its
+  // track: stop sending frozen frames, keep the session, and reconnect
+  stream.getVideoTracks().forEach((t) => { t.onended = onCameraLost; });
+}
+
+function onCameraLost() {
+  if (!mode || cameraLost) return;
+  cameraLost = true;
+  setStatus("The camera stopped. Reconnecting... (the recipe progress is kept)");
+  clearInterval(cameraRetry);
+  cameraRetry = setInterval(async () => {
+    if (!mode) return clearInterval(cameraRetry);
+    try {
+      await openCamera();
+      clearInterval(cameraRetry);
+      setStatus("Camera back. Carry on cooking.");
+    } catch (e) { /* still unavailable, try again */ }
+  }, 3000);
 }
 
 function stopSource() {
   clearInterval(timer);
+  clearInterval(cameraRetry);
   timer = null;
   const v = $("video");
   if (stream) stream.getTracks().forEach((t) => t.stop());
@@ -252,6 +281,8 @@ function startFrameLoop() {
         if (jpeg) sent.push({ t, jpeg });
       }
       markTruth(t);
+    } else if (cameraLost) {
+      return;  // no frozen frames while the camera is reconnecting
     } else if (mode === "teach") {
       sendFrame({ type: "teach_frame", label: teachLabel });
     } else {
@@ -265,7 +296,9 @@ function openSocket(onOpen) {
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onmessage = (m) => onMessage(JSON.parse(m.data));
   ws.onopen = onOpen;
-  ws.onclose = () => { if (mode) setStatus("Connection closed."); };
+  ws.onclose = () => {
+    if (mode) setStatus("Lost the connection to the SousVision server. Check it is still running, then press Finish and Start cooking again.");
+  };
 }
 
 function setRunning(running) {
@@ -354,8 +387,13 @@ function endTeach(save) {
 // ------------------------------------------------------------------ replay videos
 async function loadVideos() {
   videos = (await fetch("/api/videos").then((x) => x.json())).videos;
-  $("videoList").innerHTML = `<option value="">Sample video...</option>` + videos.map((v) =>
-    `<option value="${v.id}">${videoLabel(v)}</option>`).join("");
+  // demo picks (samples/demo_videos.json) first, with what each one shows
+  const opt = (v) => `<option value="${v.id}" title="${esc(v.demo || "")}">${
+    v.demo ? `${videoLabel(v).split(",")[0]}: ${esc(v.demo.split(":")[0])}` : videoLabel(v)}</option>`;
+  const picks = videos.filter((v) => v.demo), rest = videos.filter((v) => !v.demo);
+  $("videoList").innerHTML = `<option value="">Sample video...</option>` +
+    (picks.length ? `<optgroup label="Demo picks">${picks.map(opt).join("")}</optgroup>` : "") +
+    `<optgroup label="All videos">${rest.map(opt).join("")}</optgroup>`;
 }
 
 async function pickVideo() {

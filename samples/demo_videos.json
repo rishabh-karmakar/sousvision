@@ -1,0 +1,9 @@
+{
+  "_about": "EgoPER tea videos for demo replays, picked Nov 30 by replaying every tea validation and test video through the demo setup (uncalibrated step classifier, classifier-tuned tracker) from cached embeddings, then checked in the browser (4x, JPEG quality 0.92). The browser re-encodes frames, so alerts can shift by a second or two and can differ from the offline replay.",
+  "videos": [
+    {"id": "tea_u1_a3_normal_025", "note": "clean run, no alerts: all 10 steps tracked (browser checked)"},
+    {"id": "tea_u1_a1_error_020", "note": "skip and repeat caught, no false alerts: 0:53 skipped temperature check, 1:11 repeat during the added microwave step, 2:07 omission notice (browser checked; offline it also caught the sugar for honey swap at 1:50)"},
+    {"id": "tea_u1_a1_error_019", "note": "3 of 3 offline, no false alerts: skip, a step done late, omissions (not browser checked)"},
+    {"id": "tea_u1_a5_error_011", "note": "3 of 3 offline, no false alerts, another cook: same pattern (not browser checked)"}
+  ]
+}

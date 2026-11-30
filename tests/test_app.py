@@ -141,3 +141,16 @@ def test_replay_time_is_video_time(client):
         assert ws.receive_json()["tick"]["t"] == 42.0
         ws.send_text(json.dumps({"type": "end", "t": 50.0}))
         assert ws.receive_json()["type"] == "summary"
+
+
+def test_demo_picks_listed_first(monkeypatch, tmp_path):
+    vids = tmp_path / "egoper" / "tea" / "trim_videos"
+    vids.mkdir(parents=True)
+    for v in ["tea_u1_a1_error_001", "tea_u1_a1_error_020", "tea_u1_a3_normal_025"]:
+        (vids / f"{v}.mp4").write_bytes(b"")
+    client = make_client(monkeypatch, tmp_path)
+    got = client.get("/api/videos").json()["videos"]
+    # the repo's samples/demo_videos.json lists normal_025 then error_020
+    assert [v["id"] for v in got] == ["tea_u1_a3_normal_025", "tea_u1_a1_error_020",
+                                      "tea_u1_a1_error_001"]
+    assert got[0]["demo"] and got[2]["demo"] is None

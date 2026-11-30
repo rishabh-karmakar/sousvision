@@ -47,6 +47,8 @@ from ..pipeline import SousVision
 from .. import llm
 from ..recipe_parser import parse_recipe
 from ..classifier import ClassifierScorer
+from .phone import PhoneLink, pair_message
+from .phone import router as phone_router
 from ..scorer import PrototypeScorer
 
 # best variant of scripts/recognition_study.py on EgoPER tea (grouped CV on training videos)
@@ -87,6 +89,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="SousVision", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.include_router(phone_router)
 
 
 def recipe_files() -> dict[str, Path]:
@@ -289,12 +292,25 @@ def forget_teaching(key: str):
 
 
 # ---------------------------------------------------------------- replay videos
+def _demo_picks() -> dict[str, str]:
+    """Video id -> note, from samples/demo_videos.json (picked for demo replays)."""
+    path = _BASE / "samples" / "demo_videos.json"
+    try:
+        return {v["id"]: v["note"] for v in json.loads(path.read_text())["videos"]}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 def _egoper_videos() -> list[dict]:
+    picks = _demo_picks()
     out = []
     for f in sorted(EGOPER_ROOT.glob("*/trim_videos/*.mp4")):
         task = f.parent.parent.name
         out.append({"id": f.stem, "task": task, "url": f"/videos/{task}/{f.name}",
-                    "recipe": f"egoper/{task}", "error": "_error_" in f.stem})
+                    "recipe": f"egoper/{task}", "error": "_error_" in f.stem,
+                    "demo": picks.get(f.stem)})
+    order = list(picks)  # demo picks first, in the file's order
+    out.sort(key=lambda v: order.index(v["id"]) if v["demo"] else len(order))
     return out
 
 
@@ -416,6 +432,7 @@ def tick_message(sv: SousVision, r, t: float) -> dict:
 @app.websocket("/ws")
 async def session(ws: WebSocket):
     await ws.accept()
+    link = PhoneLink(ws)  # mirrors every message to a paired phone (phone.py)
     sv: SousVision | None = None
     teach: TeachBuffer | None = None
     t_start = time.monotonic()
@@ -428,39 +445,43 @@ async def session(ws: WebSocket):
                 sv, scorer_desc = await asyncio.to_thread(make_pipeline, msg["recipe"], graph)
                 teach = None
                 t_start = time.monotonic()
-                await ws.send_json({"type": "state", **sv.state(), "events_new": [],
+                await link.send({"type": "state", **sv.state(), "events_new": [],
                                     "scorer": scorer_desc})
             elif kind == "frame" and sv is not None:
                 img, jpeg = decode_jpeg(msg["jpeg"])
                 # replayed videos pass their own timestamp (video time)
                 t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
                 r = await asyncio.to_thread(sv.process_image, img, t, jpeg)
-                await ws.send_json({"type": "state", **sv.state(),
+                await link.send({"type": "state", **sv.state(),
                                     "events_new": [e.to_dict() for e in r.events],
                                     "tick": tick_message(sv, r, t)})
             elif kind == "end" and sv is not None:
                 t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
                 events = sv.finalize(t)
-                await ws.send_json({"type": "summary", **sv.state(),
+                await link.send({"type": "summary", **sv.state(),
                                     "events_new": [e.to_dict() for e in events]})
             elif kind == "teach_start":
                 teach = TeachBuffer(msg["recipe"], load_recipe(msg["recipe"]))
                 sv = None
                 await asyncio.to_thread(encoder)  # load the model before frames arrive
-                await ws.send_json({"type": "teach_state", "counts": teach.counts()})
+                await link.send({"type": "teach_state", "counts": teach.counts()})
             elif kind == "teach_frame" and teach is not None:
                 img, _ = decode_jpeg(msg["jpeg"])
                 emb = (await asyncio.to_thread(encoder().embed_images, [img]))[0]
                 teach.add(emb, int(msg["label"]))
-                await ws.send_json({"type": "teach_state", "counts": teach.counts()})
+                await link.send({"type": "teach_state", "counts": teach.counts()})
             elif kind == "teach_finish" and teach is not None:
                 try:
                     info = await asyncio.to_thread(teach.fit_and_save)
-                    await ws.send_json({"type": "teach_done", **info})
+                    await link.send({"type": "teach_done", **info})
                 except ValueError as e:
-                    await ws.send_json({"type": "teach_error", "detail": str(e)})
+                    await link.send({"type": "teach_error", "detail": str(e)})
                 teach = None
             elif kind == "teach_cancel":
                 teach = None
+            elif kind == "pair_phone":
+                await link.to_dash(pair_message(link, ws.url.scheme, ws.url.port))
     except WebSocketDisconnect:
         return
+    finally:
+        link.close()
