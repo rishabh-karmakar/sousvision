@@ -48,6 +48,8 @@ VISION_NAMES = {
     "hybrid": "SousVision hybrid",
     "classifier": "SousVision classifier",
     "classifier_text0.3": "classifier + text (w 0.3)",
+    "classifier_videoclip": "classifier, VideoCLIP features (offline)",
+    "classifier_videoclip_uncal": "classifier, VideoCLIP, uncalibrated anomaly",
     "hybrid_nograph": "hybrid, no graph (anomaly only)",
     "hybrid_noanomaly": "hybrid, no anomaly (graph only)",
 }
@@ -259,6 +261,13 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
                "GTG2Vid's test split holds 35 tea videos like ours; ours is online at 1 fps, so "
                "segment boundaries are coarser. Reimplemented from the paper's description, not "
                "their code.")
+    if any("videoclip" in k for k in loaded):
+        out.append("* VideoCLIP rows use the Ego4D pretrained VideoCLIP features shipped with "
+                   "EgoPER (subsampled to 1 fps) instead of SigLIP images. They were extracted "
+                   "offline with a clip window we do not know, which may reach slightly past time "
+                   "t, so they are an upper bound for a live system; the app runs SigLIP. The "
+                   "classifier trains on the 26 training videos that have these features (SigLIP: "
+                   "42); the test set is the same 35 videos.")
     na = loaded.get(f"baseline_{task}_never_alert")
     if na:
         e = na["egoper"]

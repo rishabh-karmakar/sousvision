@@ -181,7 +181,8 @@ def main() -> None:
             st.z_cal, st.slope = z_cal[lab], chosen
     model.save(path)
 
-    out = Path(f"results/anomaly_calibration_{args.task}_{args.scorer}.json")
+    # named after the model file, so calibrating several models never overwrites a record
+    out = Path(f"results/anomaly_calibration_{path.name.split('.')[0]}_{args.scorer}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({
         "task": args.task, "scorer": args.scorer, "model": str(path), "quantile": best["quantile"],
