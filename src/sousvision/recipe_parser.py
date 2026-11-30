@@ -17,7 +17,7 @@ SYSTEM = """You convert cooking recipes into a step graph for a vision system th
 watches someone cook. Return ONLY JSON with this shape:
 {"name": str,
  "steps": [{"id": int, "name": str, "description": str, "ingredients": [str], \
-"tools": [str], "repeatable": bool}],
+"tools": [str], "repeatable": bool, "if_skipped": str, "fix": str, "fixable_until": int|null}],
  "edges": [[before_id, after_id], ...]}
 Rules:
 - One step = one visible physical action (e.g. "pour hot water into the mug"). \
@@ -27,7 +27,13 @@ Split compound sentences; drop steps nobody can see (e.g. "wait", "enjoy").
 used to match video frames.
 - Add an edge only when the order truly matters. Independent steps get no edge \
 between them. No cycles.
-- repeatable=true only for actions that naturally happen many times (stirring, flipping)."""
+- repeatable=true only for actions that naturally happen many times (stirring, flipping).
+- "if_skipped": one short sentence on what goes wrong in the dish without this step \
+("the pasta tastes flat"). Empty if nothing visible changes.
+- "fix": one short sentence on how to save the dish once it is too late to simply do \
+the step ("stir a pinch of salt into the sauce"). Empty if doing it late is fine.
+- "fixable_until": id of the first step after which this one can no longer simply be \
+done late (e.g. salting the water stops working once the pasta is drained), or null."""
 
 
 def parse_recipe(text: str, name: str = "recipe", use_llm: bool | None = None) -> StepGraph:
@@ -40,6 +46,9 @@ def parse_recipe(text: str, name: str = "recipe", use_llm: bool | None = None) -
             data.setdefault("name", name)
             data["source"] = "llm"
             graph = StepGraph.from_dict(data)
+            for s in graph.steps:  # drop dangling or self references from the model
+                if s.fixable_until not in graph.ids or s.fixable_until == s.id:
+                    s.fixable_until = None
             if graph.steps:
                 return graph
         except Exception as e:  # bad JSON, cycle, timeout: fall back, never crash the app

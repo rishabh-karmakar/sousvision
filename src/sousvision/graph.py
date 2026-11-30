@@ -20,6 +20,10 @@ class Step:
     ingredients: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     repeatable: bool = False  # e.g. "stir" can legitimately happen many times
+    # recovery knowledge, filled once at parse time (LLM or editor), looked up live
+    if_skipped: str = ""      # what goes wrong without it, e.g. "the pasta tastes flat"
+    fix: str = ""             # workaround once it is too late to just do it
+    fixable_until: int | None = None  # step id after which it cannot simply be done late
 
     def prompt_text(self) -> str:
         """Text used to match this step against video frames."""
@@ -163,8 +167,9 @@ class StepGraph:
         for group in groups:
             ids = []
             for s in group:
+                # ids are renumbered, so a fixable_until pointing at old ids is dropped
                 steps.append(Step(sid, s.name, s.description, list(s.ingredients),
-                                  list(s.tools), s.repeatable))
+                                  list(s.tools), s.repeatable, s.if_skipped, s.fix))
                 ids.append(sid)
                 sid += 1
             if ids:
