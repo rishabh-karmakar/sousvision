@@ -152,6 +152,30 @@ class StepGraph:
         return cls.from_dict(json.loads(Path(path).read_text()))
 
     @classmethod
+    def from_groups(cls, name: str, groups: list[list[Step]], source: str = "manual") -> "StepGraph":
+        """Ordered groups of steps. Steps inside a group can happen in any order;
+        every step of a group must start before any step of the next group.
+        This is how a cook describes order when editing a recipe ("these three
+        can be done in any order"). Step ids are renumbered 1..n in order."""
+        steps, gids, sid = [], [], 1
+        for group in groups:
+            ids = []
+            for s in group:
+                steps.append(Step(sid, s.name, s.description, list(s.ingredients),
+                                  list(s.tools), s.repeatable))
+                ids.append(sid)
+                sid += 1
+            if ids:
+                gids.append(ids)
+        edges = [(a, b) for g1, g2 in zip(gids, gids[1:]) for a in g1 for b in g2]
+        return cls(name=name, steps=steps, edges=edges, source=source)
+
+    def any_order_flags(self) -> list[bool]:
+        """For editing: True when a step need not wait for the step listed before it."""
+        return [i > 0 and self.steps[i - 1].id not in self.ancestors(s.id)
+                for i, s in enumerate(self.steps)]
+
+    @classmethod
     def linear(cls, name: str, step_names: list[str], source: str = "heuristic") -> "StepGraph":
         steps = [Step(id=i + 1, name=n) for i, n in enumerate(step_names)]
         edges = [(i, i + 1) for i in range(1, len(steps))]

@@ -14,6 +14,11 @@ def make_client(monkeypatch, tmp_path, scorer="scripted"):
     monkeypatch.setenv("SOUSVISION_ENCODER", "fake")
     monkeypatch.setenv("SOUSVISION_PROTOTYPES", str(tmp_path / "protos"))
     monkeypatch.setenv("SOUSVISION_EGOPER_ROOT", str(tmp_path / "egoper"))
+    import shutil
+    from pathlib import Path
+    demo = Path(__file__).resolve().parents[1] / "recipes" / "demo"
+    shutil.copytree(demo, tmp_path / "recipes" / "demo")  # saved recipes land in tmp
+    monkeypatch.setenv("SOUSVISION_RECIPES", str(tmp_path / "recipes"))
     import importlib
 
     import sousvision.app.server as server
@@ -39,9 +44,40 @@ def test_recipes_listed(client):
     assert "demo/tea" in r["recipes"] and r["scorer"] == "scripted"
 
 
-def test_parse_endpoint(client):
+def test_parse_gives_an_editable_draft(client):
     r = client.post("/api/parse", json={"name": "pasta", "text": "1. Boil water\n2. Add pasta"})
-    assert r.status_code == 200 and r.json()["key"] == "custom/pasta"
+    assert r.status_code == 200
+    d = r.json()
+    assert [s["name"] for s in d["steps"]] == ["Boil water", "Add pasta"]
+    assert [s["any_order"] for s in d["steps"]] == [False, False]
+
+
+def test_saved_recipe_persists_and_keeps_any_order(client, tmp_path):
+    steps = [{"name": "Boil water"}, {"name": "Chop garlic", "any_order": True},
+             {"name": "Add pasta"}]
+    key = client.post("/api/recipes", json={"name": "Garlic Pasta!", "steps": steps}).json()["key"]
+    assert key == "custom/garlic_pasta"
+    assert (tmp_path / "recipes" / "custom" / "garlic_pasta.json").exists()
+    assert key in client.get("/api/recipes").json()["recipes"]
+    g = client.get(f"/api/recipes/{key}").json()
+    assert g["any_order"] == [False, True, False] and g["editable"]
+    assert sorted(map(tuple, g["edges"])) == [(1, 3), (2, 3)]
+    with client.websocket_connect("/ws") as ws:  # a saved recipe runs like any other
+        ws.send_text(json.dumps({"type": "start", "recipe": key}))
+        names = [s["name"] for s in ws.receive_json()["next"]]
+        assert names == ["Boil water", "Chop garlic"]
+    assert client.delete("/api/recipes/custom/garlic_pasta").status_code == 200
+    assert key not in client.get("/api/recipes").json()["recipes"]
+
+
+def test_json_recipe_upload_and_bad_input(client):
+    recipe = client.get("/api/recipes/demo/tea").json()
+    d = client.post("/api/parse", json={"name": "tea copy", "recipe": recipe}).json()
+    assert len(d["steps"]) == len(recipe["steps"])
+    assert client.post("/api/parse", json={"text": "Ingredients\n"}).status_code == 400
+    bad = {"steps": [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}], "edges": [[1, 2], [2, 1]]}
+    assert client.post("/api/parse", json={"recipe": bad}).status_code == 400
+    assert client.post("/api/recipes", json={"name": "x", "steps": []}).status_code == 400
 
 
 def test_websocket_session_flags_scripted_skip(client):

@@ -28,3 +28,23 @@ def test_parse_without_llm_falls_back():
 def test_empty_recipe_errors():
     with pytest.raises(ValueError):
         heuristic_parse("Ingredients\n", "x")
+
+
+def test_prose_recipe_with_title_inline_ingredients_and_wrapped_lines():
+    text = ("Classic Omelette\n\nIngredients: 3 eggs, butter\n"
+            "Crack the eggs into a bowl. Melt the butter in a pan.\n"
+            "Pour in the eggs and stir\nwhile shaking the pan. Enjoy!")
+    names = [s.name for s in heuristic_parse(text, "o").steps]
+    assert names == ["Crack the eggs into a bowl", "Melt the butter in a pan",
+                     "Pour in the eggs and stir while shaking the pan"]
+
+
+def test_ingredient_quantities_skipped_and_meanwhile_is_any_order():
+    text = ("Ingredients\n200 g spaghetti\n3 cloves garlic\nInstructions\n"
+            "1. Boil water, then add the spaghetti.\n2. Meanwhile, mince the garlic.\n"
+            "3. Toss the pasta with the garlic.")
+    g = heuristic_parse(text, "p")
+    assert [s.name for s in g.steps] == ["Boil water", "Add the spaghetti", "Mince the garlic",
+                                         "Toss the pasta with the garlic"]
+    assert g.any_order_flags() == [False, False, True, False]
+    assert g.step(4).repeatable

@@ -44,3 +44,12 @@ def test_egoper_graphs_are_dags_over_all_steps(task):
     used = {n for e in TASK_GRAPHS[task]["edges"] for n in e}
     assert used == set(range(TASK_GRAPHS[task]["N"]))  # every node appears in some edge
     assert len(g.topological_order()) == len(ids)
+
+
+def test_from_groups_any_order_inside_a_group():
+    from sousvision.graph import Step, StepGraph
+    g = StepGraph.from_groups("g", [[Step(0, "a")], [Step(0, "b"), Step(0, "c")], [Step(0, "d")]])
+    assert g.ids == [1, 2, 3, 4]
+    assert sorted(g.edges) == [(1, 2), (1, 3), (2, 4), (3, 4)]
+    assert g.any_order_flags() == [False, False, True, False]
+    assert g.is_valid_order([1, 3, 2, 4])

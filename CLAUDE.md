@@ -25,6 +25,7 @@ Added for the live MVP (Nov 30 2026):
 * Video replay in the app (Source: Video file, EgoPER list with ground truth) and `scripts/replay_video.py`; video time is the pipeline clock.
 * `scripts/prepare_egoper.py` arranges the download into `data/EgoPER` with directory junctions; tea has official training/test, validation = remaining normal videos. Other tasks have no splits or videos yet.
 * `python -m sousvision.app --scorer hybrid|text|scripted`; the model preloads at startup; default paths resolve against the repo.
+* Any recipe (core requirement, high priority): upload `.txt/.md/.json` or paste, review in an editor (rename, reorder, delete, "any order"), saved to `recipes/custom/<slug>.json`. Graphs from the editor are ordered groups (`StepGraph.from_groups`); steps in a group can happen in any order. The rule based parser handles prose, wrapped lines, inline and quantity ingredient lines, and "Meanwhile" (any order). The local Ollama `qwen3.5:9b` runs out of memory on the 8 GB GPU, so the demo must not depend on an LLM.
 * Oatmeal task graph fixed to match `task_graph.txt`. transformers 5.x support in `SiglipEncoder`.
 
 Next (Dec 1 to 5): tea eval numbers (text, proto, hybrid, ablations, oracle upper bound), tune `TrackerConfig` and temperature on validation and on taught runs, results table, rehearsal. Demo Dec 5.

@@ -34,7 +34,8 @@ def parse_recipe(text: str, name: str = "recipe", use_llm: bool | None = None) -
     use_llm = llm.available("llm") if use_llm is None else use_llm
     if use_llm:
         try:
-            data = llm.chat_json(SYSTEM, f"Recipe name: {name}\n\n{text}")
+            data = llm.chat_json(SYSTEM, f"Recipe name: {name}\n\n{text}", timeout=60.0,
+                                 max_tokens=2000)
             data.setdefault("name", name)
             data["source"] = "llm"
             graph = StepGraph.from_dict(data)
@@ -45,39 +46,83 @@ def parse_recipe(text: str, name: str = "recipe", use_llm: bool | None = None) -
     return heuristic_parse(text, name)
 
 
-_BULLET = re.compile(r"^\s*(?:step\s*)?(?:\d+[.)]|[-*•])\s*", re.IGNORECASE)
-_NUMBERED = re.compile(r"^\s*(?:step\s*)?\d+[.)]\s*", re.IGNORECASE)
-_SKIP_HEADER = re.compile(r"^(ingredients?|equipment|you will need|serves|yield|notes?)\b:?", re.I)
-_KEEP_HEADER = re.compile(r"^(directions|instructions|method|steps|preparation)\b:?", re.I)
+_BULLET = re.compile(r"^\s*(?:step\s*)?(?:\d+[.):]|[-*•])\s*", re.IGNORECASE)
+_NUMBERED = re.compile(r"^\s*(?:step\s*)?\d+[.):]\s*", re.IGNORECASE)
+_SKIP_HEADER = re.compile(r"^#*\s*(ingredients?|equipment|you will need|serves|servings|yield|"
+                          r"notes?|nutrition|prep time|cook time|total time)\b:?", re.I)
+_KEEP_HEADER = re.compile(r"^#*\s*(directions|instructions|method|steps|preparation)\b:?\s*$", re.I)
+_UNITS = (r"cups?|c\.|tbsps?|tablespoons?|tsps?|teaspoons?|g|grams?|kg|ml|l|liters?|litres?|oz|"
+          r"ounces?|lbs?|pounds?|pinch(es)?|cloves?|slices?|cans?|sticks?|handful|dash")
+# "2 cups flour", "1/2 tsp salt", "3 eggs": ingredient list lines, not steps
+_QUANTITY = re.compile(rf"^[-*•]?\s*[\d½¼¾⅓⅔⅛/.,\s-]+\s*(({_UNITS})\b|[a-z]+s?$)", re.I)
+# things nobody can see on camera
+_INVISIBLE = re.compile(r"^(enjoy|serve (immediately|warm|hot)|bon app|wait\b|let (it |them )?"
+                        r"(rest|cool|sit|stand)|allow to (rest|cool)|repeat\b|season to taste$|"
+                        r"done\b|that'?s it)", re.I)
+_REPEATABLE = re.compile(r"\b(stir|flip|whisk|mix|toss|baste|knead|shake)\b", re.I)
+
+
+def _is_title(line: str, nxt: str | None) -> bool:
+    """A short first line with no final punctuation, followed by a header or a blank line."""
+    return (len(line) < 60 and not re.search(r"[.!?:]$", line)
+            and (nxt is None or nxt == "" or bool(_SKIP_HEADER.match(nxt) or _KEEP_HEADER.match(nxt))))
 
 
 def heuristic_parse(text: str, name: str = "recipe") -> StepGraph:
+    raw = [x.strip() for x in text.replace("\r", "").splitlines()]
+    first = next((i for i, x in enumerate(raw) if x), None)
+    if first is not None and _is_title(raw[first], raw[first + 1] if first + 1 < len(raw) else None):
+        raw[first] = ""
     lines: list[str] = []
     keep = True
-    for ln in (x.strip() for x in text.splitlines()):
+    for ln in raw:
         if not ln:
             continue
-        if _SKIP_HEADER.match(ln):
-            keep = False
+        m = _SKIP_HEADER.match(ln)
+        if m:
+            # "Ingredients: 3 eggs, butter" holds its list inline; only a bare header
+            # starts a section to skip
+            if not ln[m.end():].strip(" :"):
+                keep = False
             continue
         if _KEEP_HEADER.match(ln):
             keep = True
             continue
-        if keep:
+        if keep and not _QUANTITY.match(ln):
             lines.append(ln)
-    numbered = [ln for ln in lines if _NUMBERED.match(ln)]
-    lines = numbered or lines
-    steps: list[str] = []
+    numbered = [ln for ln in lines if _NUMBERED.match(ln) or _BULLET.match(ln)]
+    if numbered:
+        lines = numbered
+    else:  # prose: rejoin lines that were wrapped mid sentence
+        joined: list[str] = []
+        for ln in lines:
+            if joined and not re.search(r"[.!?:]$", joined[-1]) and ln[:1].islower():
+                joined[-1] += " " + ln
+            else:
+                joined.append(ln)
+        lines = joined
+    groups: list[list[Step]] = []
     for ln in lines:
         ln = _BULLET.sub("", ln).strip()
-        if not ln:
-            continue
-        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", ln) if len(p.strip()) > 3]
-        steps.extend(p.rstrip(".") for p in parts)
-    if not steps:
+        # sentences, and "..., then ..." / "...; ..." inside one sentence
+        for p in re.split(r"(?<=[.!?])\s+|;\s+|,?\s+then\s+", ln):
+            p = p.strip().rstrip(".!").strip()
+            if len(p) <= 3 or _INVISIBLE.match(p):
+                continue
+            # "Meanwhile, mince the garlic" can happen alongside the previous step
+            m = _ANY_ORDER.match(p)
+            if m:
+                p = p[m.end():]
+            p = p[:1].upper() + p[1:]
+            step = Step(0, p, description=p, repeatable=bool(_REPEATABLE.search(p)))
+            if m and groups:
+                groups[-1].append(step)
+            else:
+                groups.append([step])
+    if not groups:
         raise ValueError("could not find any steps in the recipe text")
-    graph = StepGraph.linear(name, steps)
-    for s in graph.steps:
-        s.description = s.name
-        s.repeatable = bool(re.search(r"\b(stir|flip|whisk|mix)\b", s.name, re.I))
-    return graph
+    return StepGraph.from_groups(name, groups, source="heuristic")
+
+
+_ANY_ORDER = re.compile(r"^(meanwhile|in the meantime|at the same time|while (that|it|this) "
+                        r"(cooks|heats|boils|bakes|rests))\s*,?\s*", re.I)

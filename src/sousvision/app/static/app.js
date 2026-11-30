@@ -313,15 +313,94 @@ function markTruth(t) {
 }
 
 // ------------------------------------------------------------------ misc
-async function parseRecipe() {
+// ------------------------------------------------------------------ add / edit a recipe
+// Upload or paste -> server parses into a draft -> the cook checks and edits the
+// steps -> saved to recipes/custom/ and selected.
+let edSource = "manual";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function readRecipeFile() {
+  const f = $("recipeFile").files[0];
+  if (!f) return;
+  if (!$("newName").value) $("newName").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+  const text = await f.text();
+  if (f.name.toLowerCase().endsWith(".json")) {
+    try { return parseRecipe({ recipe: JSON.parse(text) }); }
+    catch (e) { return setStatus(`That JSON file could not be read: ${e.message}`); }
+  }
+  $("newText").value = text;
+}
+
+async function parseRecipe(body) {
+  body = body || { text: $("newText").value };
+  if (!body.recipe && !body.text.trim()) return setStatus("Paste a recipe or choose a file first.");
+  setStatus("Reading the recipe...");
   const r = await fetch("/api/parse", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: $("newName").value || "my recipe", text: $("newText").value }),
+    body: JSON.stringify({ name: $("newName").value || "my recipe", ...body }),
   });
-  if (!r.ok) return alert((await r.json()).detail);
-  const { key } = await r.json();
-  await loadRecipes(key);
-  await showRecipe(key);
+  const d = await r.json();
+  if (!r.ok) return setStatus(d.detail);
+  setStatus(`Found ${d.steps.length} steps. Check them, then save.`);
+  openEditor(d);
+}
+
+function openEditor(d) {
+  edSource = d.source || "manual";
+  $("edName").value = d.name;
+  $("edSteps").innerHTML = "";
+  d.steps.forEach(addEditorRow);
+  $("editor").classList.remove("hidden");
+  $("addBox").open = false;
+  $("editor").scrollIntoView({ behavior: "smooth" });
+}
+
+function addEditorRow(s) {
+  s = s || { name: "", description: "", repeatable: false, any_order: false };
+  const li = document.createElement("li");
+  li.innerHTML = `<input class="ed-name" value="${esc(s.name)}" placeholder="What the cook does">
+    <span class="ed-row">
+      <label class="ed-any-label"><input type="checkbox" class="ed-any" ${s.any_order ? "checked" : ""}> any order</label>
+      <label><input type="checkbox" class="ed-rep" ${s.repeatable ? "checked" : ""}> repeats</label>
+      <button class="ed-up" title="Move up">↑</button><button class="ed-down" title="Move down">↓</button>
+      <button class="ed-del" title="Remove">✕</button>
+    </span>`;
+  li.dataset.description = s.description && s.description !== s.name ? s.description : "";
+  li.querySelector(".ed-up").onclick = () => li.previousElementSibling && li.parentNode.insertBefore(li, li.previousElementSibling);
+  li.querySelector(".ed-down").onclick = () => li.nextElementSibling && li.parentNode.insertBefore(li.nextElementSibling, li);
+  li.querySelector(".ed-del").onclick = () => li.remove();
+  $("edSteps").appendChild(li);
+  return li;
+}
+
+async function saveRecipe() {
+  const steps = [...$("edSteps").children].map((li, i) => ({
+    name: li.querySelector(".ed-name").value,
+    description: li.dataset.description || "",
+    repeatable: li.querySelector(".ed-rep").checked,
+    any_order: i > 0 && li.querySelector(".ed-any").checked,
+  })).filter((s) => s.name.trim());
+  if (!steps.length) return setStatus("Add at least one step.");
+  const r = await fetch("/api/recipes", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: $("edName").value || "my recipe", source: edSource, steps }),
+  });
+  const d = await r.json();
+  if (!r.ok) return setStatus(d.detail);
+  $("editor").classList.add("hidden");
+  $("newText").value = ""; $("newName").value = ""; $("recipeFile").value = "";
+  await loadRecipes(d.key, true);
+  await showRecipe(d.key);
+  setStatus(`Saved as ${d.key}. Press Teach once in your kitchen, then Start cooking.`);
+}
+
+async function editCurrent(ev) {
+  ev.preventDefault();
+  const key = $("recipe").value;
+  const g = await fetch(`/api/recipes/${key}`).then((x) => x.json());
+  openEditor({ name: g.name, source: g.source,
+               steps: g.steps.map((s, i) => ({ ...s, any_order: g.any_order[i] })) });
+  if (!g.editable) setStatus("Saving makes an editable copy under custom/.");
 }
 
 async function forget(ev) {
@@ -338,7 +417,12 @@ $("teach").onclick = () => startTeach().catch(fail);
 $("stop").onclick = finishSession;
 $("teachFinish").onclick = () => endTeach(true);
 $("teachCancel").onclick = () => endTeach(false);
-$("parse").onclick = parseRecipe;
+$("parse").onclick = () => parseRecipe();
+$("recipeFile").onchange = readRecipeFile;
+$("edAdd").onclick = () => addEditorRow().querySelector(".ed-name").focus();
+$("edSave").onclick = saveRecipe;
+$("edCancel").onclick = () => $("editor").classList.add("hidden");
+$("editRecipe").onclick = editCurrent;
 $("forget").onclick = forget;
 $("recipe").onchange = (e) => showRecipe(e.target.value);
 $("source").onchange = () => $("videoPick").classList.toggle("hidden", !usingVideo());

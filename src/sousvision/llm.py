@@ -42,6 +42,7 @@ def _client(timeout: float):
 
 def extract_json(text: str) -> dict:
     """Parse the first JSON object in a model reply (tolerates code fences)."""
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)  # reasoning models
     text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
     try:
         return json.loads(text)

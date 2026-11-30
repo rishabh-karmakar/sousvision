@@ -67,13 +67,32 @@
         <ul id="truth"></ul>
       </div>
 
-      <details>
-        <summary>Paste a new recipe</summary>
+      <details id="addBox">
+        <summary>Add a recipe</summary>
         <input id="newName" placeholder="Recipe name">
-        <textarea id="newText" rows="8" placeholder="1. Heat the pan&#10;2. ..."></textarea>
-        <button id="parse">Build step graph</button>
+        <label class="file">Upload a recipe file (.txt, .md or .json)
+          <input type="file" id="recipeFile" accept=".txt,.md,.json,text/plain,application/json">
+        </label>
+        <textarea id="newText" rows="8" placeholder="...or paste any recipe here: numbered steps, a web page's instructions, or plain sentences."></textarea>
+        <button id="parse">Read recipe</button>
       </details>
-      <p class="small"><a href="#" id="forget">Forget what was taught for this recipe</a></p>
+
+      <div id="editor" class="editor hidden">
+        <h2>Check the steps</h2>
+        <p class="small">One visible action per step. Tick <b>any order</b> when a step does not have to wait for the one above it.</p>
+        <input id="edName" placeholder="Recipe name">
+        <ol id="edSteps"></ol>
+        <button id="edAdd">+ Add step</button>
+        <div class="editor-actions">
+          <button id="edSave" class="primary">Save recipe</button>
+          <button id="edCancel">Cancel</button>
+        </div>
+      </div>
+
+      <p class="small">
+        <a href="#" id="editRecipe">Edit this recipe</a> ·
+        <a href="#" id="forget">Forget what was taught</a>
+      </p>
     </aside>
   </main>
 

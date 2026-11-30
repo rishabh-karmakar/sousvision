@@ -43,6 +43,19 @@ aside { background: var(--panel); border: 1px solid var(--line); border-radius: 
 #events li small { display: block; color: var(--muted); }
 details { margin-top: 16px; }
 details input, details textarea { width: 100%; margin: 6px 0; }
+label.file { display: block; font-size: 13px; color: var(--muted); margin: 6px 0; }
+label.file input { margin-top: 4px; }
+.editor { margin-top: 16px; border-top: 1px solid var(--line); }
+.editor > input { width: 100%; margin-bottom: 8px; }
+#edSteps { padding-left: 22px; margin: 0 0 8px; }
+#edSteps li { margin-bottom: 8px; }
+#edSteps .ed-name { width: 100%; }
+.ed-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.ed-row label { display: flex; gap: 3px; align-items: center; }
+.ed-row button { padding: 1px 7px; }
+#edSteps li:first-child .ed-any-label { display: none; }
+.editor-actions { display: flex; gap: 8px; margin-top: 8px; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 .toggle { display: flex; gap: 4px; align-items: center; color: var(--muted); }
 .controls label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 #videoPick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }

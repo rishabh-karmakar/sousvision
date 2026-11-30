@@ -42,7 +42,7 @@ from pydantic import BaseModel
 
 from ..factory import build_encoder, build_scorer
 from ..gate import ConfidenceGate, VLMEscalator
-from ..graph import StepGraph
+from ..graph import Step, StepGraph
 from ..pipeline import SousVision
 from ..recipe_parser import parse_recipe
 from ..scorer import PrototypeScorer
@@ -61,7 +61,6 @@ MIN_TEACH_FRAMES = 10
 
 _encoder = None
 _encoder_lock = threading.Lock()
-_custom: dict[str, StepGraph] = {}
 
 
 def encoder():
@@ -90,12 +89,23 @@ def recipe_files() -> dict[str, Path]:
 
 
 def load_recipe(key: str) -> StepGraph:
-    if key in _custom:
-        return _custom[key]
     files = recipe_files()
     if key not in files:
         raise HTTPException(404, f"unknown recipe {key}")
     return StepGraph.load(files[key])
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_") or "recipe"
+
+
+def draft(graph: StepGraph) -> dict:
+    """A recipe as the editor shows it: ordered steps, each maybe 'any order'
+    with the step before it."""
+    return {"name": graph.name, "source": graph.source,
+            "steps": [{"name": s.name, "description": s.description, "repeatable": s.repeatable,
+                       "any_order": flag}
+                      for s, flag in zip(graph.steps, graph.any_order_flags())]}
 
 
 def taught_path(key: str) -> Path:
@@ -121,30 +131,82 @@ def index():
 
 @app.get("/api/recipes")
 def list_recipes():
-    keys = list(recipe_files()) + list(_custom)
+    keys = list(recipe_files())
     return {"recipes": keys, "scorer": SCORER, "vlm": VLMEscalator.enabled(),
             "taught": [k for k in keys if taught_path(k).exists()]}
 
 
 @app.get("/api/recipes/{key:path}")
 def get_recipe(key: str):
-    return load_recipe(key).to_dict()
+    g = load_recipe(key)
+    return {**g.to_dict(), "any_order": g.any_order_flags(), "editable": key.startswith("custom/")}
 
 
 class ParseRequest(BaseModel):
     name: str = "my recipe"
-    text: str
+    text: str | None = None     # recipe text (pasted or from a .txt/.md file)
+    recipe: dict | None = None  # or a recipe JSON file in our StepGraph format
 
 
 @app.post("/api/parse")
 def parse(req: ParseRequest):
+    """Turn uploaded or pasted recipe text into an editable draft (not saved yet)."""
     try:
-        g = parse_recipe(req.text, req.name)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    key = f"custom/{req.name.strip().lower().replace(' ', '_')}"
-    _custom[key] = g
-    return {"key": key, "recipe": g.to_dict()}
+        if req.recipe is not None:
+            g = StepGraph.from_dict({"name": req.name, **req.recipe})
+            g.topological_order()  # rejects cycles
+        else:
+            g = parse_recipe(req.text or "", req.name)
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(400, f"could not read the recipe: {e}")
+    return draft(g)
+
+
+class DraftStep(BaseModel):
+    name: str
+    description: str = ""
+    repeatable: bool = False
+    any_order: bool = False
+
+
+class SaveRequest(BaseModel):
+    name: str
+    source: str = "manual"
+    steps: list[DraftStep]
+
+
+@app.post("/api/recipes")
+def save_recipe(req: SaveRequest):
+    """Save an edited recipe to recipes/custom/<name>.json so it survives restarts
+    (and Teach mode can learn it)."""
+    groups: list[list[Step]] = []
+    for s in req.steps:
+        name = s.name.strip()
+        if not name:
+            continue
+        step = Step(0, name, s.description.strip() or name, repeatable=s.repeatable)
+        if s.any_order and groups:
+            groups[-1].append(step)
+        else:
+            groups.append([step])
+    if not groups:
+        raise HTTPException(400, "the recipe has no steps")
+    key = f"custom/{slug(req.name)}"
+    g = StepGraph.from_groups(req.name.strip() or "recipe", groups, source=req.source)
+    path = RECIPES / f"{key}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    g.save(path)
+    return {"key": key}
+
+
+@app.delete("/api/recipes/custom/{name}")
+def delete_recipe(name: str):
+    path = RECIPES / "custom" / f"{slug(name)}.json"
+    if not path.is_file():
+        raise HTTPException(404, "no such recipe")
+    path.unlink()
+    taught_path(f"custom/{slug(name)}").unlink(missing_ok=True)
+    return {"removed": f"custom/{slug(name)}"}
 
 
 @app.delete("/api/teach/{key:path}")
