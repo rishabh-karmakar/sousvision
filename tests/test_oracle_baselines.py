@@ -12,8 +12,17 @@ from sousvision.egoper.data import EgoPER, Segment, VideoAnnotation
 from sousvision.egoper.evaluate import EvalConfig, run_video
 from sousvision.egoper.synthetic import make_dataset
 from sousvision.scorer import OracleScorer
+from sousvision.tracker import TrackerConfig
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+# The tuned defaults smooth more (ema 0.4) and confirm after 3 ticks, so even
+# perfect one-hot input lags a few frames behind each step change. These tests
+# check the oracle plumbing, not the tuning, so they pin the pre-tuning settings
+# under which perfect recognition gives exactly perfect step accuracy.
+PRE_TUNING = TrackerConfig(ema_alpha=0.6, enter_threshold=0.35, min_consecutive=2,
+                           violation_min_prob=0.6, skip_prob_per_step=0.0,
+                           soft_done_prob=0.0, max_skip_alert=0)
 
 
 def load_script(name: str):
@@ -53,7 +62,7 @@ def test_oracle_run_video_catches_skip():
     assert lab.min() == 0 and set(np.unique(lab)) == {0, 1, 2, 4}  # -1 mapped to background
     rows = oracle.one_hot(lab, [0, *g.ids])
     assert rows.shape == (22, 5) and np.allclose(rows.sum(1), 1)
-    r = run_video(g, OracleScorer(g), rows, ann, EvalConfig(), gt_omitted={3})
+    r = run_video(g, OracleScorer(g), rows, ann, EvalConfig(), PRE_TUNING, gt_omitted={3})
     assert r["step_acc"] == 1.0
     types = {e["type"] for e in r["events"]}
     assert "skipped" in types and 3 not in r["pred_steps"]
@@ -78,8 +87,8 @@ def synth(tmp_path_factory):
 
 
 def test_oracle_and_baselines_end_to_end(synth, tmp_path):
-    clean = oracle.run_oracle(synth, "test", noise=0.0)
-    noisy = oracle.run_oracle(synth, "test", noise=0.5, seed=1)
+    clean = oracle.run_oracle(synth, "test", noise=0.0, tracker_cfg=PRE_TUNING)
+    noisy = oracle.run_oracle(synth, "test", noise=0.5, seed=1, tracker_cfg=PRE_TUNING)
     assert clean["live"]["step_frame_acc"] == 1.0
     assert clean["egoper"]["omission_acc"] == 1.0
     assert noisy["live"]["step_frame_acc"] < 1.0
