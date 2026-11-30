@@ -89,3 +89,26 @@ def test_low_confidence_violation_is_held():
     for i in range(3, 6):  # step 3 seen, but only at 0.5 confidence
         ev += t.update(i, probs_for(t.labels, 3, p=0.5))
     assert errors(ev) == [] and t.n_held > 0
+
+
+def feed(tracker, sequence):
+    for i, lab in enumerate(sequence):
+        tracker.update(float(i), probs_for(tracker.labels, lab))
+
+
+def test_next_steps_follow_the_graph():
+    # 1 -> 2 -> 4 and 1 -> 3 -> 4: after step 1 both branches are open
+    g = StepGraph("branch", [Step(i, f"step {i}") for i in range(1, 5)],
+                  [(1, 2), (1, 3), (2, 4), (3, 4)])
+    t = OnlineTracker(g)
+    assert t.next_steps() == [1]
+    feed(t, [1, 1, 1])
+    assert t.next_steps() == [2, 3]  # shown while step 1 is still active
+    feed(t, [2, 2, 2])
+    assert t.next_steps() == [3]
+
+
+def test_next_steps_put_skipped_steps_first():
+    t = OnlineTracker(chain_graph(4))
+    feed(t, [1, 1, 1, 3, 3, 3])  # skips 2
+    assert t.next_steps() == [2, 4]

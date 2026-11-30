@@ -44,3 +44,29 @@ aside { background: var(--panel); border: 1px solid var(--line); border-radius: 
 details { margin-top: 16px; }
 details input, details textarea { width: 100%; margin: 6px 0; }
 .toggle { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.controls label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+#videoPick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+#videoPick input[type=file] { max-width: 220px; }
+#videoPick.hidden { display: none; }
+#teach { border-color: var(--good); }
+.camera video { background: #000; }
+.next { margin-top: 10px; padding: 12px 14px; border-radius: 10px; font-size: 18px; font-weight: 600;
+        background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border: 1px solid var(--accent); }
+.next .owed { color: var(--bad); }
+.status { color: var(--muted); font-size: 14px; margin: 8px 2px; min-height: 1.4em; }
+.small { font-size: 13px; color: var(--muted); }
+.small a { color: var(--muted); }
+.teach { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.teach p { margin: 0 0 10px; }
+.teach-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.teach-steps button { text-align: left; padding: 10px; min-height: 56px; display: flex;
+                      justify-content: space-between; gap: 8px; align-items: flex-start; }
+.teach-steps button span { color: var(--muted); font-size: 12px; }
+.teach-steps button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.teach-steps button.on span { color: #fff; }
+.teach-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 10px; }
+.teach-actions span { margin-right: auto; color: var(--muted); }
+#truth { list-style: none; padding: 0; margin: 0; max-height: 220px; overflow: auto; font-size: 13px; }
+#truth li { border-left: 3px solid var(--warn); padding: 3px 8px; margin-bottom: 4px; }
+#truth li.now { background: color-mix(in srgb, var(--warn) 20%, transparent); }
+#events li b, #truth li b { font-variant-numeric: tabular-nums; margin-right: 4px; }

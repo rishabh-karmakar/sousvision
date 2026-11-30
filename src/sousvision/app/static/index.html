@@ -10,21 +10,49 @@
   <header>
     <h1>SousVision</h1>
     <div class="controls">
-      <select id="recipe"></select>
+      <label>Recipe <select id="recipe"></select></label>
+      <label>Source
+        <select id="source">
+          <option value="camera">Camera</option>
+          <option value="video">Video file</option>
+        </select>
+      </label>
+      <span id="videoPick" class="hidden">
+        <select id="videoList"></select>
+        <input type="file" id="videoFile" accept="video/*">
+        <select id="speed" title="Playback speed">
+          <option value="1">1x</option><option value="2">2x</option><option value="4">4x</option>
+        </select>
+      </span>
       <button id="start">Start cooking</button>
+      <button id="teach" title="Do the recipe once and tap each step so SousVision learns your kitchen">Teach</button>
       <button id="stop" disabled>Finish</button>
       <label class="toggle"><input type="checkbox" id="voice" checked> Voice</label>
     </div>
   </header>
 
   <main>
-    <section class="camera">
-      <video id="video" autoplay playsinline muted></video>
-      <div id="banner" class="banner hidden"></div>
-      <div class="hud">
-        <span id="now">Not started</span>
-        <span id="latency"></span>
+    <section>
+      <div class="camera">
+        <video id="video" autoplay playsinline muted></video>
+        <div id="banner" class="banner hidden"></div>
+        <div class="hud">
+          <span id="now">Not started</span>
+          <span id="guess"></span>
+          <span id="latency"></span>
+        </div>
       </div>
+      <div id="next" class="next hidden"></div>
+      <div id="teachPanel" class="teach hidden">
+        <p>Teach mode: tap the step you are doing right now. Tap <b>Between steps</b> while you move things around.</p>
+        <div id="teachSteps" class="teach-steps"></div>
+        <div class="teach-actions">
+          <span id="teachInfo"></span>
+          <button id="teachFinish">Finish teaching</button>
+          <button id="teachCancel">Cancel</button>
+        </div>
+      </div>
+      <p id="status" class="status"></p>
     </section>
 
     <aside>
@@ -34,12 +62,18 @@
       <h2>Alerts</h2>
       <ul id="events"></ul>
 
+      <div id="truthBox" class="hidden">
+        <h2>Ground truth (EgoPER annotation)</h2>
+        <ul id="truth"></ul>
+      </div>
+
       <details>
         <summary>Paste a new recipe</summary>
         <input id="newName" placeholder="Recipe name">
         <textarea id="newText" rows="8" placeholder="1. Heat the pan&#10;2. ..."></textarea>
         <button id="parse">Build step graph</button>
       </details>
+      <p class="small"><a href="#" id="forget">Forget what was taught for this recipe</a></p>
     </aside>
   </main>
 

@@ -1,0 +1,184 @@
+{
+  "name": "egoper_oatmeal",
+  "source": "egoper",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Measure 4 Tablespoons of quick cook oats",
+      "description": "Measure 4 Tablespoons of quick cook oats",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Measure 1/2 cup water",
+      "description": "Measure 1/2 cup water",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Pour water to bowl",
+      "description": "Pour water to bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Put bowl with water and oats in microwave",
+      "description": "Put bowl with water and oats in microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Microwave for 30 seconds",
+      "description": "Microwave for 30 seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Remove bowl with water and oats from microwave",
+      "description": "Remove bowl with water and oats from microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Add handful of raisins",
+      "description": "Add handful of raisins",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 8,
+      "name": "Stir bowl using spoon after 30 seconds microwave",
+      "description": "Stir bowl using spoon after 30 seconds microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 9,
+      "name": "Put bananas",
+      "description": "Put bananas",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 10,
+      "name": "Sprinkle cinnamon on bowl",
+      "description": "Sprinkle cinnamon on bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 11,
+      "name": "Drizzle honey in bowl",
+      "description": "Drizzle honey in bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 12,
+      "name": "Put bowl with water, oats and raisins in microwave",
+      "description": "Put bowl with water, oats and raisins in microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 13,
+      "name": "Microwave for 60 seconds",
+      "description": "Microwave for 60 seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 14,
+      "name": "Remove bowl with water, oats, and raisins from microwave",
+      "description": "Remove bowl with water, oats, and raisins from microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 15,
+      "name": "Stir bowl using spoon after 60 seconds microwave",
+      "description": "Stir bowl using spoon after 60 seconds microwave",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    }
+  ],
+  "edges": [
+    [
+      1,
+      4
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      12
+    ],
+    [
+      12,
+      13
+    ],
+    [
+      13,
+      14
+    ],
+    [
+      14,
+      15
+    ],
+    [
+      15,
+      10
+    ],
+    [
+      10,
+      11
+    ],
+    [
+      15,
+      9
+    ]
+  ]
+}

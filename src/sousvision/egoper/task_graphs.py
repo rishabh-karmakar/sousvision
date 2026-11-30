@@ -28,9 +28,11 @@ TASK_GRAPHS: dict[str, dict] = {
         "last": 9,
     },
     "oatmeal": {
+        # from task_graph.txt in the download; the metric_vis.py copy had steps
+        # 9 to 13 misnumbered (bananas before the second microwave run)
         "edges": [(0, 1), (0, 2), (1, 4), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8),
-                  (8, 9), (9, 13), (13, 14), (14, 15), (15, 11), (11, 12), (15, 10),
-                  (12, 16), (10, 16)],
+                  (8, 12), (12, 13), (13, 14), (14, 15), (15, 10), (10, 11), (15, 9),
+                  (9, 16), (11, 16)],
         "N": 17,
         "last": 16,
     },

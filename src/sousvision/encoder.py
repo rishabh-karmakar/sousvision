@@ -26,7 +26,7 @@ class SiglipEncoder:
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         dtype = torch.float16 if (fp16 and self.device == "cuda") else torch.float32
-        self.model = AutoModel.from_pretrained(model_name, torch_dtype=dtype).to(self.device).eval()
+        self.model = AutoModel.from_pretrained(model_name, dtype=dtype).to(self.device).eval()
         if lora_path:  # fine tuned adapter from scripts/finetune_lora.py (milestone M4)
             from peft import PeftModel
             self.model = PeftModel.from_pretrained(self.model, lora_path).eval()
@@ -39,7 +39,7 @@ class SiglipEncoder:
             for i in range(0, len(images), batch_size):
                 inp = self.processor(images=images[i:i + batch_size], return_tensors="pt")
                 pv = inp["pixel_values"].to(self.device, self.dtype)
-                f = self.model.get_image_features(pixel_values=pv)
+                f = _pooled(self.model.get_image_features(pixel_values=pv))
                 out.append(self.torch.nn.functional.normalize(f.float(), dim=-1).cpu().numpy())
         return np.concatenate(out) if out else np.zeros((0, 0), dtype=np.float32)
 
@@ -47,8 +47,14 @@ class SiglipEncoder:
         with self.torch.inference_mode():
             inp = self.processor(text=texts, padding="max_length", truncation=True,
                                  return_tensors="pt").to(self.device)
-            f = self.model.get_text_features(**inp)
+            f = _pooled(self.model.get_text_features(**inp))
             return self.torch.nn.functional.normalize(f.float(), dim=-1).cpu().numpy()
+
+
+def _pooled(out):
+    """transformers 4.x returns the embedding tensor; 5.x returns an output object
+    whose pooler_output is the same (SigLIP applies its head inside each tower)."""
+    return out if hasattr(out, "float") else out.pooler_output
 
 
 class FakeEncoder:

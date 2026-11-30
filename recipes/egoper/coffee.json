@@ -1,0 +1,184 @@
+{
+  "name": "egoper_coffee",
+  "source": "egoper",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Measure 12 ounces of cold water",
+      "description": "Measure 12 ounces of cold water",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Transfer water to kettle",
+      "description": "Transfer water to kettle",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Discard paper filter and coffee grounds",
+      "description": "Discard paper filter and coffee grounds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Hold cup of coffee in front of you",
+      "description": "Hold cup of coffee in front of you",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Put dripper on mug",
+      "description": "Put dripper on mug",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Fold paper filter in half to create semi circle",
+      "description": "Fold paper filter in half to create semi circle",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Fold it in half again to create quarter circle",
+      "description": "Fold it in half again to create quarter circle",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 8,
+      "name": "Place paper filter in dripper and spread it into cone",
+      "description": "Place paper filter in dripper and spread it into cone",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 9,
+      "name": "Weigh 25 grams of coffee beans",
+      "description": "Weigh 25 grams of coffee beans",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 10,
+      "name": "Put coffee beans in coffee grinder",
+      "description": "Put coffee beans in coffee grinder",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 11,
+      "name": "Grind coffee for 20 seconds",
+      "description": "Grind coffee for 20 seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 12,
+      "name": "Transfer grounds to filter cone",
+      "description": "Transfer grounds to filter cone",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 13,
+      "name": "Check water temperature",
+      "description": "Check water temperature",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 14,
+      "name": "Pour a small amount of water on grounds",
+      "description": "Pour a small amount of water on grounds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 15,
+      "name": "Slowly pour the rest of water in circular motion",
+      "description": "Slowly pour the rest of water in circular motion",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      13
+    ],
+    [
+      5,
+      13
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      12
+    ],
+    [
+      9,
+      10
+    ],
+    [
+      10,
+      11
+    ],
+    [
+      11,
+      12
+    ],
+    [
+      12,
+      13
+    ],
+    [
+      13,
+      14
+    ],
+    [
+      14,
+      15
+    ],
+    [
+      15,
+      3
+    ],
+    [
+      3,
+      4
+    ]
+  ]
+}

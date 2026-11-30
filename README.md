@@ -4,30 +4,55 @@ Online, recipe agnostic mistake detection in cooking video. A camera watches you
 
 COMSE6998 007 LLM Based Generative AI Systems, Fall 2026. Rishabh Karmakar, Nikhilesh Kumar, Ishita Nandwani.
 
-## Quick start
+## Setup
 
 ```bash
+python -m venv .venv --system-site-packages   # reuses an installed CUDA torch if you have one
+.venv/Scripts/activate                          # Windows; source .venv/bin/activate elsewhere
 pip install -e ".[model,app,llm,dev]"
 pytest -q
-
-# try the app with no GPU (a scripted run that skips a step)
-SOUSVISION_SCORER=scripted uvicorn sousvision.app.server:app --port 8000
-# open http://localhost:8000, pick demo/tea, press Start cooking
-
-# real model (SigLIP zero shot)
-SOUSVISION_SCORER=text uvicorn sousvision.app.server:app --host 0.0.0.0 --port 8000
 ```
 
-## Evaluate on EgoPER
+On new GPUs (RTX 50 series) install a CUDA 12.8 build of torch first.
+
+## Run the app
 
 ```bash
-python scripts/extract_embeddings.py --root data/EgoPER --task quesadilla --fps 1
-python scripts/build_prototypes.py --root data/EgoPER --task quesadilla \
-    --emb-dir artifacts/embeddings/siglip-base/quesadilla
-python scripts/run_egoper_eval.py --root data/EgoPER --task quesadilla \
-    --emb-dir artifacts/embeddings/siglip-base/quesadilla \
-    --scorer hybrid --prototypes artifacts/prototypes/quesadilla.npz
+python -m sousvision.app                      # hybrid scorer, http://localhost:8000
+python -m sousvision.app --scorer scripted    # no model: scripted walk that skips a step
 ```
+
+In the browser:
+
+* **Start cooking** with the camera, or switch **Source** to *Video file* to replay an EgoPER video (or any mp4) through the same pipeline. EgoPER replays show the ground truth errors next to SousVision's alerts.
+* **Teach** (do this once in the kitchen you demo in): pick the recipe, press Teach, cook it once and tap each step as you start it, tap *Between steps* in between, then *Finish teaching*. SousVision learns prototypes for your kitchen and uses them for that recipe from then on. Zero shot recognition alone is weak (about 23% frame accuracy on EgoPER tea), so teaching matters.
+* **Paste a new recipe** to build a step graph from text.
+
+Phone camera: browsers only allow the camera on HTTPS or localhost. Pass `--ssl-keyfile/--ssl-certfile` (e.g. from `mkcert`) or use a tunnel.
+
+## EgoPER data
+
+```bash
+# arrange the download (EgoPer/, Tea/, Pinwheel/ next to this repo) into data/EgoPER
+python scripts/prepare_egoper.py --src .. --out data/EgoPER
+python scripts/build_egoper_recipes.py --root data/EgoPER
+
+# SigLIP embeddings at 1 fps, prototypes from normal training videos
+python scripts/extract_embeddings.py --root data/EgoPER --task tea --fps 1
+python scripts/build_prototypes.py --root data/EgoPER --task tea \
+    --emb-dir artifacts/embeddings/siglip-base/tea
+
+# replay one video from the command line, alerts next to ground truth
+python scripts/replay_video.py --video data/EgoPER/tea/trim_videos/tea_u1_a2_error_004.mp4 \
+    --recipe egoper/tea --scorer hybrid
+
+# offline evaluation
+python scripts/run_egoper_eval.py --root data/EgoPER --task tea \
+    --emb-dir artifacts/embeddings/siglip-base/tea --scorer hybrid \
+    --prototypes artifacts/prototypes/tea.npz
+```
+
+Only tea ships official splits; `prepare_egoper.py` uses the normal videos missing from both official lists as validation.
 
 No data yet? `python scripts/make_synthetic.py` creates a small synthetic dataset in the same layout.
 

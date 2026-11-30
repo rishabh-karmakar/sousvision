@@ -248,6 +248,16 @@ class OnlineTracker:
                 out[sid] = "todo"
         return out
 
+    def next_steps(self) -> list[int]:
+        """What the cook should do next: skipped steps still owed (go back and do
+        them), then every not yet started step whose predecessors have all started,
+        in recipe order. While a step is active its successors already show up."""
+        owed = sorted(self.pending_skipped)
+        ready = [s for s in self.graph.topological_order()
+                 if s not in self.started and s not in self.pending_skipped
+                 and all(p in self.started for p in self.graph.predecessors(s))]
+        return owed + ready
+
     def predicted_steps(self) -> set[int]:
         return set(self.started)
 

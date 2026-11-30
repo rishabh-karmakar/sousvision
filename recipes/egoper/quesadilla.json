@@ -1,0 +1,104 @@
+{
+  "name": "egoper_quesadilla",
+  "source": "egoper",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Place tortilla on cutting board",
+      "description": "Place tortilla on cutting board",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Use knife to scoop Nutella",
+      "description": "Use knife to scoop Nutella",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Spread Nutella onto tortilla",
+      "description": "Spread Nutella onto tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Put banana slices on tortilla",
+      "description": "Put banana slices on tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Sprinkle cinnamon onto tortilla",
+      "description": "Sprinkle cinnamon onto tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Fold tortilla",
+      "description": "Fold tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Slice using knife",
+      "description": "Slice using knife",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 8,
+      "name": "Place tortilla wedges on plate",
+      "description": "Place tortilla wedges on plate",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      8
+    ]
+  ]
+}

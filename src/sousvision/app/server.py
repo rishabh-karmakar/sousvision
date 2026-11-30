@@ -1,16 +1,22 @@
 """Live web app.
 
-The browser captures the camera, sends ~1 JPEG per second over a WebSocket, and
-speaks alerts with the Web Speech API. The server runs the shared pipeline.
+The browser captures the camera (or plays a video file), sends ~1 JPEG per second
+over a WebSocket, and speaks alerts with the Web Speech API. The server runs the
+shared pipeline, so live, replay and offline evaluation use the same code.
 
-    uvicorn sousvision.app.server:app --host 0.0.0.0 --port 8000        # real model
-    SOUSVISION_SCORER=scripted uvicorn sousvision.app.server:app         # no GPU, scripted demo
+    python -m sousvision.app --scorer hybrid --port 8000       # real model
+    python -m sousvision.app --scorer scripted                  # no GPU, scripted demo
 
-Environment:
-    SOUSVISION_SCORER      text | proto | hybrid | scripted   (default text)
-    SOUSVISION_ENCODER     siglip | fake                       (default siglip)
-    SOUSVISION_PROTOTYPES  dir with <recipe>.npz, used by proto/hybrid for EgoPER recipes
-    SOUSVISION_RECIPES     recipe dir (default ./recipes)
+Environment (the CLI flags set these):
+    SOUSVISION_SCORER       hybrid | proto | text | scripted   (default hybrid)
+                            hybrid and proto use taught or EgoPER prototypes when they
+                            exist for the recipe and fall back to text otherwise
+    SOUSVISION_ENCODER      siglip | fake                       (default siglip)
+    SOUSVISION_PROTOTYPES   prototype dir (default artifacts/prototypes)
+                            <task>.npz from build_prototypes.py, taught/<recipe>.npz from Teach mode
+    SOUSVISION_RECIPES      recipe dir (default ./recipes)
+    SOUSVISION_EGOPER_ROOT  EgoPER root for the replay video list and ground truth
+                            (default data/EgoPER)
     plus the LLM/VLM variables in sousvision/llm.py (optional)
 """
 
@@ -21,9 +27,13 @@ import base64
 import io
 import json
 import os
+import re
+import threading
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,24 +45,43 @@ from ..gate import ConfidenceGate, VLMEscalator
 from ..graph import StepGraph
 from ..pipeline import SousVision
 from ..recipe_parser import parse_recipe
+from ..scorer import PrototypeScorer
 
 STATIC = Path(__file__).parent / "static"
-RECIPES = Path(os.environ.get("SOUSVISION_RECIPES", "recipes"))
-SCORER = os.environ.get("SOUSVISION_SCORER", "text")
+# defaults resolve against the repo checkout (src/sousvision/app/server.py -> repo),
+# so the app works from any working directory
+_REPO = Path(__file__).resolve().parents[3]
+_BASE = _REPO if (_REPO / "recipes").is_dir() else Path.cwd()
+RECIPES = Path(os.environ.get("SOUSVISION_RECIPES", _BASE / "recipes"))
+SCORER = os.environ.get("SOUSVISION_SCORER", "hybrid")
 ENCODER_KIND = os.environ.get("SOUSVISION_ENCODER", "fake" if SCORER == "scripted" else "siglip")
-PROTO_DIR = os.environ.get("SOUSVISION_PROTOTYPES", "artifacts/prototypes")
+PROTO_DIR = Path(os.environ.get("SOUSVISION_PROTOTYPES", _BASE / "artifacts/prototypes"))
+EGOPER_ROOT = Path(os.environ.get("SOUSVISION_EGOPER_ROOT", _BASE / "data/EgoPER"))
+MIN_TEACH_FRAMES = 10
 
-app = FastAPI(title="SousVision")
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
 _encoder = None
+_encoder_lock = threading.Lock()
 _custom: dict[str, StepGraph] = {}
 
 
 def encoder():
     global _encoder
-    if _encoder is None:
-        _encoder = build_encoder(ENCODER_KIND)
+    with _encoder_lock:
+        if _encoder is None:
+            _encoder = build_encoder(ENCODER_KIND)
     return _encoder
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # load the model at startup so the first session does not wait ~20 s for it
+    if SCORER != "scripted":
+        threading.Thread(target=encoder, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="SousVision", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 def recipe_files() -> dict[str, Path]:
@@ -69,6 +98,22 @@ def load_recipe(key: str) -> StepGraph:
     return StepGraph.load(files[key])
 
 
+def taught_path(key: str) -> Path:
+    return PROTO_DIR / "taught" / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}.npz"
+
+
+def prototype_file(key: str, graph: StepGraph) -> tuple[Path | None, str]:
+    """Prototypes for a recipe: taught in this kitchen first, then EgoPER training."""
+    taught = taught_path(key)
+    if taught.exists():
+        return taught, "taught"
+    egoper = PROTO_DIR / f"{graph.name.removeprefix('egoper_')}.npz"
+    if graph.name.startswith("egoper_") and egoper.exists():
+        return egoper, "egoper"
+    return None, ""
+
+
+# ---------------------------------------------------------------- recipes
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
@@ -76,8 +121,9 @@ def index():
 
 @app.get("/api/recipes")
 def list_recipes():
-    return {"recipes": list(recipe_files()) + list(_custom), "scorer": SCORER,
-            "vlm": VLMEscalator.enabled()}
+    keys = list(recipe_files()) + list(_custom)
+    return {"recipes": keys, "scorer": SCORER, "vlm": VLMEscalator.enabled(),
+            "taught": [k for k in keys if taught_path(k).exists()]}
 
 
 @app.get("/api/recipes/{key:path}")
@@ -101,22 +147,124 @@ def parse(req: ParseRequest):
     return {"key": key, "recipe": g.to_dict()}
 
 
-def make_pipeline(graph: StepGraph) -> SousVision:
+@app.delete("/api/teach/{key:path}")
+def forget_teaching(key: str):
+    p = taught_path(key)
+    existed = p.exists()
+    if existed:
+        p.unlink()
+    return {"key": key, "removed": existed}
+
+
+# ---------------------------------------------------------------- replay videos
+def _egoper_videos() -> list[dict]:
+    out = []
+    for f in sorted(EGOPER_ROOT.glob("*/trim_videos/*.mp4")):
+        task = f.parent.parent.name
+        out.append({"id": f.stem, "task": task, "url": f"/videos/{task}/{f.name}",
+                    "recipe": f"egoper/{task}", "error": "_error_" in f.stem})
+    return out
+
+
+@app.get("/api/videos")
+def list_videos():
+    return {"videos": _egoper_videos()}
+
+
+@app.get("/videos/{task}/{name}")
+def get_video(task: str, name: str):
+    # plain names only (trim_videos is usually a link to the download, so no resolve())
+    if not re.fullmatch(r"[\w-]+", task) or not re.fullmatch(r"[\w-]+\.mp4", name):
+        raise HTTPException(404, "no such video")
+    p = EGOPER_ROOT / task / "trim_videos" / name
+    if not p.is_file():
+        raise HTTPException(404, "no such video")
+    return FileResponse(p, media_type="video/mp4")
+
+
+@app.get("/api/truth/{video_id}")
+def ground_truth(video_id: str):
+    """EgoPER annotation for a replay video: error segments and omitted steps."""
+    from ..egoper.data import EgoPER
+    task = video_id.split("_")[0]
+    if not (EGOPER_ROOT / "annotation.json").exists():
+        raise HTTPException(404, "no EgoPER annotations")
+    try:
+        ds = EgoPER(EGOPER_ROOT, task)
+        ann = ds.annotations[video_id]
+    except (ValueError, KeyError):
+        raise HTTPException(404, f"no annotation for {video_id}")
+    types = {v: k.removeprefix("Error_") for k, v in ds.actiontype2idx.items()}
+    errors = [{"start": s.start, "end": s.end, "type": types.get(s.action_type, "error"),
+               "step": ds.idx2action.get(s.action, "extra step"), "description": s.description}
+              for s in ann.segments if s.is_error]
+    omitted = [ds.idx2action.get(i, f"step {i}") for i in sorted(ds.gt_omitted(video_id))]
+    return {"video_id": video_id, "task": task, "duration": ann.duration,
+            "errors": errors, "omitted": omitted}
+
+
+# ---------------------------------------------------------------- sessions
+def make_pipeline(key: str, graph: StepGraph) -> tuple[SousVision, str]:
     kind = SCORER
-    proto = Path(PROTO_DIR) / f"{graph.name.removeprefix('egoper_')}.npz"
-    if kind in ("proto", "hybrid") and not proto.exists():
-        kind = "text"  # prototypes exist only for EgoPER recipes
+    proto, source = prototype_file(key, graph)
+    if kind in ("proto", "hybrid") and proto is None:
+        kind = "text"
     enc = None if kind == "scripted" else encoder()
     scorer = build_scorer(kind, graph, enc, proto)
     escalator = VLMEscalator(graph) if VLMEscalator.enabled() else None
-    return SousVision(graph, scorer, encoder=enc, gate=ConfidenceGate(), escalator=escalator,
-                      recovery_llm=None)
+    sv = SousVision(graph, scorer, encoder=enc, gate=ConfidenceGate(), escalator=escalator,
+                    recovery_llm=None)
+    return sv, kind + (f" ({source} prototypes)" if source and kind != "text" else "")
+
+
+def decode_jpeg(data: str) -> tuple[Image.Image, bytes]:
+    jpeg = base64.b64decode(data.split(",")[-1])
+    return Image.open(io.BytesIO(jpeg)).convert("RGB"), jpeg
+
+
+class TeachBuffer:
+    """Frames labelled by the cook while doing the recipe once (Teach mode)."""
+
+    def __init__(self, key: str, graph: StepGraph):
+        self.key, self.graph = key, graph
+        self.labels_order = [0] + graph.ids
+        self.embs: list[np.ndarray] = []
+        self.labels: list[int] = []
+
+    def add(self, emb: np.ndarray, label: int) -> None:
+        if label not in self.labels_order:
+            raise ValueError(f"unknown step {label}")
+        self.embs.append(emb)
+        self.labels.append(label)
+
+    def counts(self) -> dict[int, int]:
+        return {lab: self.labels.count(lab) for lab in self.labels_order}
+
+    def fit_and_save(self) -> dict:
+        if len(self.labels) < MIN_TEACH_FRAMES:
+            raise ValueError(f"need at least {MIN_TEACH_FRAMES} frames, got {len(self.labels)}")
+        scorer = PrototypeScorer.fit(self.labels_order, np.stack(self.embs),
+                                     np.array(self.labels), k=2)
+        path = taught_path(self.key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        scorer.save(path)
+        missing = [self.graph.step(i).name for i in self.graph.ids if i not in scorer.protos]
+        return {"path": str(path), "n_frames": len(self.labels), "missing": missing}
+
+
+def tick_message(sv: SousVision, r, t: float) -> dict:
+    top = int(np.argmax(r.probs))
+    lab = sv.scorer.labels[top]
+    guess = "background" if lab == 0 else sv.graph.step(lab).name
+    return {"t": round(t, 1), "label": r.label, "escalated": r.escalated, "anomaly": r.anomaly,
+            "latency_ms": r.latency_ms, "guess": guess, "guess_prob": round(r.probs[top], 3)}
 
 
 @app.websocket("/ws")
 async def session(ws: WebSocket):
     await ws.accept()
     sv: SousVision | None = None
+    teach: TeachBuffer | None = None
     t_start = time.monotonic()
     try:
         while True:
@@ -124,24 +272,42 @@ async def session(ws: WebSocket):
             kind = msg.get("type")
             if kind == "start":
                 graph = load_recipe(msg["recipe"])
-                sv = await asyncio.to_thread(make_pipeline, graph)
+                sv, scorer_desc = await asyncio.to_thread(make_pipeline, msg["recipe"], graph)
+                teach = None
                 t_start = time.monotonic()
-                await ws.send_json({"type": "state", **sv.state(), "events_new": []})
+                await ws.send_json({"type": "state", **sv.state(), "events_new": [],
+                                    "scorer": scorer_desc})
             elif kind == "frame" and sv is not None:
-                jpeg = base64.b64decode(msg["jpeg"].split(",")[-1])
-                img = Image.open(io.BytesIO(jpeg)).convert("RGB")
-                # clients replaying a recorded video can pass their own timestamp
+                img, jpeg = decode_jpeg(msg["jpeg"])
+                # replayed videos pass their own timestamp (video time)
                 t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
                 r = await asyncio.to_thread(sv.process_image, img, t, jpeg)
-                await ws.send_json({
-                    "type": "state", **sv.state(),
-                    "events_new": [e.to_dict() for e in r.events],
-                    "tick": {"t": round(t, 1), "label": r.label, "escalated": r.escalated,
-                             "anomaly": r.anomaly, "latency_ms": r.latency_ms},
-                })
+                await ws.send_json({"type": "state", **sv.state(),
+                                    "events_new": [e.to_dict() for e in r.events],
+                                    "tick": tick_message(sv, r, t)})
             elif kind == "end" and sv is not None:
-                events = sv.finalize(time.monotonic() - t_start)
+                t = float(msg["t"]) if "t" in msg else time.monotonic() - t_start
+                events = sv.finalize(t)
                 await ws.send_json({"type": "summary", **sv.state(),
                                     "events_new": [e.to_dict() for e in events]})
+            elif kind == "teach_start":
+                teach = TeachBuffer(msg["recipe"], load_recipe(msg["recipe"]))
+                sv = None
+                await asyncio.to_thread(encoder)  # load the model before frames arrive
+                await ws.send_json({"type": "teach_state", "counts": teach.counts()})
+            elif kind == "teach_frame" and teach is not None:
+                img, _ = decode_jpeg(msg["jpeg"])
+                emb = (await asyncio.to_thread(encoder().embed_images, [img]))[0]
+                teach.add(emb, int(msg["label"]))
+                await ws.send_json({"type": "teach_state", "counts": teach.counts()})
+            elif kind == "teach_finish" and teach is not None:
+                try:
+                    info = await asyncio.to_thread(teach.fit_and_save)
+                    await ws.send_json({"type": "teach_done", **info})
+                except ValueError as e:
+                    await ws.send_json({"type": "teach_error", "detail": str(e)})
+                teach = None
+            elif kind == "teach_cancel":
+                teach = None
     except WebSocketDisconnect:
         return

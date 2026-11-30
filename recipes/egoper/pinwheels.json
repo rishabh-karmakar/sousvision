@@ -1,0 +1,160 @@
+{
+  "name": "egoper_pinwheels",
+  "source": "egoper",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Place tortilla on cutting board",
+      "description": "Place tortilla on cutting board",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Use knife to scoop peanut butter",
+      "description": "Use knife to scoop peanut butter",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Spread peanut butter onto tortilla",
+      "description": "Spread peanut butter onto tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Clean knife after spreading peanut butter",
+      "description": "Clean knife after spreading peanut butter",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Use knife to scoop jelly",
+      "description": "Use knife to scoop jelly",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Spread jelly onto peanut butter on tortilla",
+      "description": "Spread jelly onto peanut butter on tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Roll tortilla",
+      "description": "Roll tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 8,
+      "name": "Insert 5 toothpicks",
+      "description": "Insert 5 toothpicks",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 9,
+      "name": "Trim right and left end of tortilla",
+      "description": "Trim right and left end of tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 10,
+      "name": "Discard two ends",
+      "description": "Discard two ends",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 11,
+      "name": "Slice using floss to get 5 pinwheels",
+      "description": "Slice using floss to get 5 pinwheels",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 12,
+      "name": "Clean knife after spreading jelly",
+      "description": "Clean knife after spreading jelly",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 13,
+      "name": "Place pinwheels on plate",
+      "description": "Place pinwheels on plate",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      12
+    ],
+    [
+      12,
+      8
+    ],
+    [
+      8,
+      9
+    ],
+    [
+      9,
+      10
+    ],
+    [
+      10,
+      11
+    ],
+    [
+      11,
+      13
+    ]
+  ]
+}

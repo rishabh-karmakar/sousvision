@@ -4,7 +4,7 @@ SousVision watches someone cook through a phone or laptop camera, tracks where t
 
 The grading rewards a working demo, a clear presentation with baselines, ablations and confidence intervals, and a reproducible repo. Keep all three in mind when making changes.
 
-## Current status (MVP, Nov 29 2026)
+## Current status (live MVP, Nov 30 2026; demo Dec 5, report Dec 15)
 
 Built and tested (35 tests, no GPU or network needed):
 
@@ -17,6 +17,17 @@ Built and tested (35 tests, no GPU or network needed):
 * EgoPER loader, task graphs, metrics and an offline evaluator (`egoper/`).
 * Live web app: FastAPI and WebSocket, browser camera at 1 fps, spoken alerts, live checklist, paste a recipe (`app/`).
 * Synthetic EgoPER style data generator so everything runs before the real data arrives.
+
+Added for the live MVP (Nov 30 2026):
+
+* Teach mode in the app: cook the recipe once, tap each step, prototypes are fit from those frames and saved to `artifacts/prototypes/taught/<recipe>.npz`; hybrid and proto sessions use them first. Zero shot text alone gets about 23% frame accuracy on EgoPER tea, so teaching is what makes the live demo work.
+* "Next:" guidance (`OnlineTracker.next_steps`, `state()["next"]`): skipped steps still owed first, then steps whose predecessors have started. Spoken when a step finishes.
+* Video replay in the app (Source: Video file, EgoPER list with ground truth) and `scripts/replay_video.py`; video time is the pipeline clock.
+* `scripts/prepare_egoper.py` arranges the download into `data/EgoPER` with directory junctions; tea has official training/test, validation = remaining normal videos. Other tasks have no splits or videos yet.
+* `python -m sousvision.app --scorer hybrid|text|scripted`; the model preloads at startup; default paths resolve against the repo.
+* Oatmeal task graph fixed to match `task_graph.txt`. transformers 5.x support in `SiglipEncoder`.
+
+Next (Dec 1 to 5): tea eval numbers (text, proto, hybrid, ablations, oracle upper bound), tune `TrackerConfig` and temperature on validation and on taught runs, results table, rehearsal. Demo Dec 5.
 
 Not built yet: see Milestones below.
 
@@ -143,7 +154,8 @@ One local NVIDIA GPU with 8 GB. SigLIP base in fp16 uses well under 2 GB. Cache 
 
 * A misrecognized slip can look like a later step and trigger a false skip. `TrackerConfig.violation_min_prob` holds low confidence graph violations; tune it on validation.
 * EgoPER omissions have no timestamps, so alert matching uses the first dependent step as the interval (`evaluate.error_intervals`).
-* Softmax temperature (`0.03`) matters a lot for the text scorer; sweep it.
+* Softmax temperature matters a lot. At 0.03 the probabilities were flat and the tracker never confirmed a step; defaults are now 0.01 (text) and 0.005 (prototypes) in `factory.py`. Sweep them on validation.
+* First tea test numbers (Nov 30, untuned, `results/tea_*.json`): hybrid EDA 70.8 [67.8, 73.8], AUC 55.0, alert F1 0.50, 4.4 false alerts per 10 min; proto EDA 55.5, alert F1 0.46. Step frame accuracy is only 23 to 29%, so recognition is the bottleneck; steps 6 to 9 of tea (steep, bin, honey, stir) are often missed and cause false skip alerts.
 * Repeatable steps (stir, flip) never raise repeat alerts, and returning to a step after only repeatable side steps counts as a continuation.
 
 ## Conventions

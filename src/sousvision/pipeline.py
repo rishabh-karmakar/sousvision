@@ -107,6 +107,8 @@ class SousVision:
             "recipe": self.graph.name,
             "active": self.tracker.active,
             "steps": [{"id": s.id, "name": s.name, "status": status[s.id]} for s in self.graph.steps],
+            "next": [{"id": i, "name": self.graph.step(i).name, "owed": status[i] == "skipped"}
+                     for i in self.tracker.next_steps()],
             "events": [e.to_dict() for e in self.tracker.events if e.type.value != "step_started"][-20:],
             "gate": self.gate.stats() if self.gate else None,
         }

@@ -16,19 +16,30 @@ def build_encoder(kind: str = "siglip", model: str | None = None, lora: str | No
     return SiglipEncoder(model or DEFAULT_MODEL, lora_path=lora)
 
 
+# Softmax temperatures. SigLIP cosine similarities sit close together, so 0.03
+# left the probabilities flat: on EgoPER tea only 3% of frames reached the
+# tracker's 0.35 entry threshold with prototypes. 0.005 (prototypes) and 0.01
+# (text) put the top label above it on most frames. Tune on validation.
+TEXT_TEMPERATURE = 0.01
+PROTO_TEMPERATURE = 0.005
+
+
 def build_scorer(kind: str, graph: StepGraph, encoder=None, prototypes: str | Path | None = None,
-                 temperature: float = 0.03, w_text: float = 0.3):
+                 temperature: float | None = None, proto_temperature: float | None = None,
+                 w_text: float = 0.3):
+    t_text = temperature or TEXT_TEMPERATURE
     if kind == "scripted":
         return ScriptedScorer(graph)
     if kind == "text":
-        return TextScorer.from_graph(graph, encoder, temperature)
+        return TextScorer.from_graph(graph, encoder, t_text)
     if not prototypes or not Path(prototypes).exists():
         raise FileNotFoundError(f"scorer '{kind}' needs a prototypes file (got {prototypes})")
     proto = PrototypeScorer.load(prototypes)
+    proto.temperature = proto_temperature or PROTO_TEMPERATURE
     if proto.labels != [0] + graph.ids:
         raise ValueError("prototype labels do not match the recipe graph")
     if kind == "proto":
         return proto
     if kind == "hybrid":
-        return HybridScorer(TextScorer.from_graph(graph, encoder, temperature), proto, w_text)
+        return HybridScorer(TextScorer.from_graph(graph, encoder, t_text), proto, w_text)
     raise ValueError(f"unknown scorer {kind!r}")

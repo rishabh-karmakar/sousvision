@@ -1,0 +1,124 @@
+{
+  "name": "egoper_tea",
+  "source": "egoper",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Measure 12 ounces of cold water",
+      "description": "Measure 12 ounces of cold water",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 2,
+      "name": "Transfer water to kettle",
+      "description": "Transfer water to kettle",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 3,
+      "name": "Place tea bag in mug",
+      "description": "Place tea bag in mug",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 4,
+      "name": "Check water temperature",
+      "description": "Check water temperature",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 5,
+      "name": "Pour water from kettle into mug",
+      "description": "Pour water from kettle into mug",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 6,
+      "name": "Steep tea bag in mug for a few seconds",
+      "description": "Steep tea bag in mug for a few seconds",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 7,
+      "name": "Put tea bag into trash can",
+      "description": "Put tea bag into trash can",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 8,
+      "name": "Add honey to mug",
+      "description": "Add honey to mug",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 9,
+      "name": "Stir using spoon",
+      "description": "Stir using spoon",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    },
+    {
+      "id": 10,
+      "name": "Hold cup in front of you",
+      "description": "Hold cup in front of you",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      9
+    ],
+    [
+      9,
+      10
+    ]
+  ]
+}
