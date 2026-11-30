@@ -32,14 +32,20 @@ from sousvision.egoper import metrics as M  # noqa: E402
 
 # Copied from the EgoPER paper (CVPR 2024), EgoPED on tea. Not recomputed.
 # The official code reports EDA as the mean over a threshold sweep.
+# EgoPED: EDA and AUC from the EgoPER paper (CVPR 2024, Table 3); its error detection F1
+# (normal / error / mean) as reported in GTG2Vid (ICCV 2025, Table 3). GTG2Vid reports
+# no EDA or AUC. Copied, not recomputed.
+_PUB = {  # task: (EgoPED EDA, EgoPED AUC, EgoPED ED F1, GTG2Vid ED F1)
+    "quesadilla": (62.7, 65.6, (30.1, 25.2, 27.7), (40.4, 22.6, 31.5)),
+    "oatmeal": (51.4, 65.1, (29.3, 12.9, 21.1), (58.5, 36.4, 47.4)),
+    "pinwheels": (59.6, 55.0, (14.6, 24.5, 19.6), (30.6, 16.0, 23.3)),
+    "coffee": (55.3, 58.3, (9.5, 8.9, 9.2), (33.1, 4.0, 18.6)),
+    "tea": (56.0, 66.0, (36.3, 34.0, 35.1), (51.5, 37.0, 44.2)),
+}
 PUBLISHED = {
-    "tea": [
-        # EgoPED: EDA and AUC from the EgoPER paper (Table 3); its error detection F1
-        # (normal / error / mean) as reported in GTG2Vid, ICCV 2025, Table 3
-        {"name": "EgoPED (published)", "EDA": 56.0, "AUC": 66.0, "ED": (36.3, 34.0, 35.1)},
-        # GTG2Vid reports no EDA or AUC
-        {"name": "GTG2Vid (published)", "EDA": None, "AUC": None, "ED": (51.5, 37.0, 44.2)},
-    ],
+    task: [{"name": "EgoPED (published)", "EDA": eda, "AUC": auc, "ED": ed_egoped},
+           {"name": "GTG2Vid (published)", "EDA": None, "AUC": None, "ED": ed_gtg}]
+    for task, (eda, auc, ed_egoped, ed_gtg) in _PUB.items()
 }
 
 VISION_NAMES = {

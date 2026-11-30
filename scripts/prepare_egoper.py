@@ -48,11 +48,13 @@ def link_dir(dst: Path, src: Path) -> None:
 
 
 def find(src: Path, task: str, rel: str) -> Path | None:
-    for name in TASK_DIRS[task]:
-        for base in (src / name, src / "EgoPer" / "EgoPER" / name):
-            p = base / rel
-            if p.exists():
-                return p
+    # the original download, then the GTG2Vid processed data (G2G2Vid/Dataset/EgoPER/<task>),
+    # which ships official training/validation/test splits for all five tasks
+    bases = [b for name in TASK_DIRS[task] for b in (src / name, src / "EgoPer" / "EgoPER" / name)]
+    for base in bases + [src / "G2G2Vid" / "Dataset" / "EgoPER" / task]:
+        p = base / rel
+        if p.exists():
+            return p
     return None
 
 
@@ -101,12 +103,17 @@ def main() -> None:
             link_dir(tdir / "features_10fps", feats)
 
         train, test = read_split(find(src, task, "training.txt")), read_split(find(src, task, "test.txt"))
+        shipped_val = read_split(find(src, task, "validation.txt"))
         source = "missing"
         if train and test:
-            val = [v for v in vids if "_normal_" in v and v not in train and v not in test]
+            derived = [v for v in vids if "_normal_" in v and v not in train and v not in test]
+            val = shipped_val or derived
             for name, ids in (("training", train), ("validation", val), ("test", test)):
                 (tdir / f"{name}.txt").write_text("\n".join(ids) + "\n")
-            source = "official training/test, validation = remaining normal videos"
+            source = ("official training/validation/test" if shipped_val else
+                      "official training/test, validation = remaining normal videos")
+            if shipped_val and sorted(shipped_val) != sorted(derived):
+                print(f"!! {task}: shipped validation differs from the remaining normal videos")
         n_vid = len(list((tdir / "trim_videos").glob("*.mp4"))) if (tdir / "trim_videos").exists() else 0
         n_feat = len(list((tdir / "features_10fps").glob("*.npy"))) if (tdir / "features_10fps").exists() else 0
         meta[task] = {"annotated": len(vids), "videos": n_vid, "i3d_features": n_feat, "splits": source}

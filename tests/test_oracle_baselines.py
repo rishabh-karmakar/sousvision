@@ -111,7 +111,7 @@ def test_oracle_and_baselines_end_to_end(synth, tmp_path):
         (out / f"baseline_quesadilla_{k}.json").write_text(json.dumps(v, default=float))
     md, loaded = table.build_table(out, "quesadilla")
     assert len(loaded) == 5
-    assert md.count("\n") == 1 + 5  # header, rule, 5 rows (no published row for quesadilla)
+    assert md.count("\n") == 1 + 2 + 5  # header, rule, EgoPED and GTG2Vid rows, 5 runs
     assert md.index("never alert") < md.index("oracle steps, noise 0")
 
     # official style and balanced EDA: a constant predictor is at 50 balanced
