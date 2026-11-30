@@ -139,7 +139,9 @@ class StepGraph:
     def from_dict(cls, d: dict) -> "StepGraph":
         return cls(
             name=d["name"],
-            steps=[Step(**s) for s in d["steps"]],
+            # ignore unknown keys (LLM output and hand written files often add some)
+            steps=[Step(**{k: v for k, v in s.items() if k in Step.__dataclass_fields__})
+                   for s in d["steps"]],
             edges=[tuple(e) for e in d.get("edges", [])],
             source=d.get("source", "manual"),
         )

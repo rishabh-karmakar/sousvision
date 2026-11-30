@@ -12,6 +12,7 @@ let recipe = null;        // current recipe JSON
 let nextT = 0;            // next video time to send a frame at (replay)
 let truth = null;         // ground truth for EgoPER replays
 let videos = [];
+let llmOn = false;        // server reads recipes with an LLM (slow, better ordering)
 
 // ------------------------------------------------------------------ recipes
 async function loadRecipes(select, quiet) {
@@ -19,7 +20,8 @@ async function loadRecipes(select, quiet) {
   $("recipe").innerHTML = r.recipes.map((k) =>
     `<option value="${k}">${k}${r.taught.includes(k) ? " (taught)" : ""}</option>`).join("");
   if (select) $("recipe").value = select;
-  if (!quiet) setStatus(`Scorer: ${r.scorer}${r.vlm ? " + VLM" : ""}`);
+  llmOn = r.llm;
+  if (!quiet) setStatus(`Scorer: ${r.scorer}${r.vlm ? " + VLM" : ""}${r.llm ? ", recipes read by LLM" : ""}`);
 }
 
 async function showRecipe(key) {
@@ -334,14 +336,18 @@ async function readRecipeFile() {
 async function parseRecipe(body) {
   body = body || { text: $("newText").value };
   if (!body.recipe && !body.text.trim()) return setStatus("Paste a recipe or choose a file first.");
-  setStatus("Reading the recipe...");
+  setStatus(llmOn && !body.recipe ? "Reading the recipe with the language model (can take a minute)..."
+                                  : "Reading the recipe...");
+  $("parse").disabled = true;
   const r = await fetch("/api/parse", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: $("newName").value || "my recipe", ...body }),
   });
   const d = await r.json();
+  $("parse").disabled = false;
   if (!r.ok) return setStatus(d.detail);
-  setStatus(`Found ${d.steps.length} steps. Check them, then save.`);
+  const how = d.source === "llm" ? " (read by the language model)" : "";
+  setStatus(`Found ${d.steps.length} steps${how}. Check them, then save.`);
   openEditor(d);
 }
 

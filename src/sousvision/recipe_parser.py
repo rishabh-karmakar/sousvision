@@ -34,7 +34,8 @@ def parse_recipe(text: str, name: str = "recipe", use_llm: bool | None = None) -
     use_llm = llm.available("llm") if use_llm is None else use_llm
     if use_llm:
         try:
-            data = llm.chat_json(SYSTEM, f"Recipe name: {name}\n\n{text}", timeout=60.0,
+            # a local 9B model on a laptop GPU takes 30 to 90 s including its load
+            data = llm.chat_json(SYSTEM, f"Recipe name: {name}\n\n{text}", timeout=180.0,
                                  max_tokens=2000)
             data.setdefault("name", name)
             data["source"] = "llm"

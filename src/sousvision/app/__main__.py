@@ -12,6 +12,8 @@ def main() -> None:
     ap.add_argument("--encoder", default=None, choices=["siglip", "fake"])
     ap.add_argument("--egoper-root", default=None, help="EgoPER root for replay videos")
     ap.add_argument("--prototypes", default=None, help="prototype directory")
+    ap.add_argument("--llm", default=None, metavar="MODEL",
+                    help="local Ollama model for recipe parsing, e.g. qwen3.5:9b (optional)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--ssl-keyfile", default=None)
@@ -22,6 +24,9 @@ def main() -> None:
                       ("prototypes", "SOUSVISION_PROTOTYPES")]:
         if getattr(args, flag):
             os.environ[env] = getattr(args, flag)
+    if args.llm:
+        os.environ["SOUSVISION_LLM_BACKEND"] = "ollama"
+        os.environ["SOUSVISION_LLM_MODEL"] = args.llm
 
     import uvicorn
     uvicorn.run("sousvision.app.server:app", host=args.host, port=args.port,

@@ -5,6 +5,12 @@ OpenAI compatible API, ...). Configured with environment variables:
     SOUSVISION_LLM_API_KEY    "EMPTY" works for vLLM
     SOUSVISION_LLM_MODEL      text model, recipe parsing and recovery suggestions
     SOUSVISION_VLM_MODEL      vision model, escalation of uncertain frames
+    SOUSVISION_LLM_BACKEND    "openai" (default) or "ollama"
+
+The "ollama" backend talks to Ollama's native /api/chat (base URL defaults to
+http://localhost:11434) with thinking off and a 4096 token context. Its OpenAI
+compatible endpoint runs out of memory on an 8 GB GPU with qwen3.5:9b because of
+the default context size; the native call works next to SigLIP.
 
 Every caller has a non LLM fallback, so the pipeline runs with nothing configured.
 """
@@ -15,6 +21,9 @@ import base64
 import json
 import os
 import re
+import urllib.request
+
+OLLAMA_URL = "http://localhost:11434"
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -22,8 +31,14 @@ def _env(name: str, default: str | None = None) -> str | None:
     return v if v else None
 
 
+def _ollama() -> bool:
+    return (_env("SOUSVISION_LLM_BACKEND") or "").lower() == "ollama"
+
+
 def available(kind: str = "llm") -> bool:
     model = _env("SOUSVISION_LLM_MODEL" if kind == "llm" else "SOUSVISION_VLM_MODEL")
+    if _ollama():
+        return bool(model) and kind == "llm"
     if not (model and _env("SOUSVISION_LLM_BASE_URL")):
         return False
     try:
@@ -31,6 +46,20 @@ def available(kind: str = "llm") -> bool:
     except ImportError:
         return False
     return True
+
+
+def _ollama_chat(system: str, user: str, timeout: float, as_json: bool,
+                 max_tokens: int, temperature: float) -> str:
+    body = {"model": _env("SOUSVISION_LLM_MODEL"), "stream": False, "think": False,
+            "options": {"num_ctx": 4096, "temperature": temperature, "num_predict": max_tokens},
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if as_json:
+        body["format"] = "json"
+    base = (_env("SOUSVISION_LLM_BASE_URL") or OLLAMA_URL).rstrip("/").removesuffix("/v1")
+    req = urllib.request.Request(f"{base}/api/chat", json.dumps(body).encode(),
+                                 {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)["message"]["content"] or ""
 
 
 def _client(timeout: float):
@@ -54,6 +83,8 @@ def extract_json(text: str) -> dict:
 
 
 def chat_json(system: str, user: str, timeout: float = 20.0, max_tokens: int = 1200) -> dict:
+    if _ollama():
+        return extract_json(_ollama_chat(system, user, timeout, True, max_tokens, 0.0))
     r = _client(timeout).chat.completions.create(
         model=_env("SOUSVISION_LLM_MODEL"),
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -63,6 +94,8 @@ def chat_json(system: str, user: str, timeout: float = 20.0, max_tokens: int = 1
 
 
 def chat_text(system: str, user: str, timeout: float = 10.0, max_tokens: int = 120) -> str:
+    if _ollama():
+        return _ollama_chat(system, user, timeout, False, max_tokens, 0.2).strip()
     r = _client(timeout).chat.completions.create(
         model=_env("SOUSVISION_LLM_MODEL"),
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],

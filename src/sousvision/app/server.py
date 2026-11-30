@@ -44,6 +44,7 @@ from ..factory import build_encoder, build_scorer
 from ..gate import ConfidenceGate, VLMEscalator
 from ..graph import Step, StepGraph
 from ..pipeline import SousVision
+from .. import llm
 from ..recipe_parser import parse_recipe
 from ..scorer import PrototypeScorer
 
@@ -133,6 +134,7 @@ def index():
 def list_recipes():
     keys = list(recipe_files())
     return {"recipes": keys, "scorer": SCORER, "vlm": VLMEscalator.enabled(),
+            "llm": llm.available("llm"),
             "taught": [k for k in keys if taught_path(k).exists()]}
 
 
@@ -274,8 +276,10 @@ def make_pipeline(key: str, graph: StepGraph) -> tuple[SousVision, str]:
     enc = None if kind == "scripted" else encoder()
     scorer = build_scorer(kind, graph, enc, proto)
     escalator = VLMEscalator(graph) if VLMEscalator.enabled() else None
+    # LLM recovery advice is opt in: a local model takes over a minute per alert,
+    # and the alert would wait for it
     sv = SousVision(graph, scorer, encoder=enc, gate=ConfidenceGate(), escalator=escalator,
-                    recovery_llm=None)
+                    recovery_llm=os.environ.get("SOUSVISION_RECOVERY_LLM") == "1")
     return sv, kind + (f" ({source} prototypes)" if source and kind != "text" else "")
 
 
