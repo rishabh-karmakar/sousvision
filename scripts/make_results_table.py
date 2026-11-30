@@ -1,11 +1,19 @@
-"""Collect results/*.json into one markdown table.
+"""Collect results/*.json into markdown tables.
 
     python scripts/make_results_table.py --results results --task tea
 
-One row per system: EDA with 95% bootstrap CI, micro AUC, omission IoU/acc,
-alert P/R/F1, median detection delay, false alerts per 10 min, step frame
-accuracy, decide latency p50/p95. The published EgoPED row is copied from the
-paper (not recomputed). Writes <results>/table.md.
+Three tables, all from the JSON files the eval scripts write:
+
+1. Main: EDA (official style threshold sweep, with 95% CI), EDA at 0.5,
+   balanced EDA (sweep, with CI), micro AUC (with CI), omission IoU/acc, alert
+   P/R/F1 (F1 CI), median delay, false alerts per 10 min, step frame accuracy,
+   decide latency p50/p95. The published EgoPED row is copied from the paper.
+2. Per error type: share of error segments flagged at the 0.5 threshold, and
+   alert recall per type (omissions included).
+3. Paired bootstrap over the same test videos: each system minus the
+   reference (hybrid by default) on balanced EDA (sweep) and alert F1.
+
+CIs resample whole videos. Writes <results>/table.md.
 """
 
 from __future__ import annotations
@@ -13,9 +21,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from sousvision.egoper import metrics as M  # noqa: E402
+
 # Copied from the EgoPER paper (CVPR 2024), EgoPED on tea. Not recomputed.
+# The official code reports EDA as the mean over a threshold sweep.
 PUBLISHED = {
     "tea": {"name": "EgoPED (published)", "EDA": 56.0, "AUC": 66.0},
 }
@@ -28,11 +44,13 @@ VISION_NAMES = {
     "hybrid_noanomaly": "hybrid, no anomaly (graph only)",
 }
 
-# group order in the table
 GROUPS = ["published", "baseline", "vision", "ablation", "oracle"]
 
-COLUMNS = ["System", "EDA % [95% CI]", "micro AUC %", "Omission IoU / acc", "Alert P / R / F1",
+COLUMNS = ["System", "EDA sweep % [95% CI]", "EDA@0.5 %", "Balanced EDA % [95% CI]",
+           "micro AUC % [95% CI]", "Omission IoU / acc", "Alert P / R / F1 [F1 CI]",
            "Median delay s", "False alerts /10 min", "Step frame acc", "Decide p50 / p95 ms"]
+
+ERROR_TYPES = ["Modification", "Slip", "Correction", "Addition"]
 
 
 def _ok(x) -> bool:
@@ -41,6 +59,12 @@ def _ok(x) -> bool:
 
 def _f(x, fmt: str, scale: float = 1.0) -> str:
     return format(x * scale, fmt) if _ok(x) else "n/a"
+
+
+def _ci(ci, fmt: str, scale: float = 1.0) -> str:
+    if not ci:
+        return ""
+    return f" [{_f(ci[0], fmt, scale)}, {_f(ci[1], fmt, scale)}]"
 
 
 def classify(path: Path, res: dict, task: str) -> tuple[str, str, float] | None:
@@ -66,21 +90,28 @@ def classify(path: Path, res: dict, task: str) -> tuple[str, str, float] | None:
 
 def row(name: str, res: dict) -> list[str]:
     e, lv = res["egoper"], res["live"]
-    lo, hi = e.get("EDA_ci95", (float("nan"), float("nan")))
-    eda = f"{_f(e['EDA'], '.1f', 100)} [{_f(lo, '.1f', 100)}, {_f(hi, '.1f', 100)}]"
+    eda = (f"{_f(e['EDA_sweep'], '.1f', 100)}{_ci(e.get('EDA_sweep_ci95'), '.1f', 100)}"
+           if "EDA_sweep" in e else
+           f"n/a (old file; EDA@0.5 {_f(e['EDA'], '.1f', 100)})")
+    bal = (f"{_f(e['EDA_balanced_sweep'], '.1f', 100)}"
+           f"{_ci(e.get('EDA_balanced_sweep_ci95'), '.1f', 100)}" if "EDA_balanced_sweep" in e
+           else "n/a")
     p, r, f1 = lv["alert_precision"], lv["alert_recall"], lv["alert_f1"]
-    if not _ok(f1) and _ok(r):  # no alerts at all: F1 is 0 by convention
+    if not _ok(f1) and _ok(r):  # no true positives: F1 is 0 by convention
         f1 = 0.0
+    baseline = (res.get("system") or {}).get("kind") == "baseline"
     return [
         name,
         eda,
-        _f(e["micro_AUC"], ".1f", 100),
+        _f(e.get("EDA_thr", e["EDA"]), ".1f", 100),
+        bal,
+        f"{_f(e['micro_AUC'], '.1f', 100)}{_ci(e.get('micro_AUC_ci95'), '.1f', 100)}",
         f"{_f(e['omission_IoU'], '.2f')} / {_f(e['omission_acc'], '.2f')}",
-        f"{_f(p, '.2f')} / {_f(r, '.2f')} / {_f(f1, '.2f')}",
+        f"{_f(p, '.2f')} / {_f(r, '.2f')} / {_f(f1, '.2f')}{_ci(lv.get('alert_f1_ci95'), '.2f')}",
         _f(lv["detection_delay_s_median"], ".1f"),
         _f(lv["false_alerts_per_10min"], ".1f"),
         _f(lv["step_frame_acc"], ".2f"),
-        ("n/a" if (res.get("system") or {}).get("kind") == "baseline"
+        ("n/a" if baseline
          else f"{_f(lv['decide_ms_p50'], '.2f')} / {_f(lv['decide_ms_p95'], '.2f')}"),
     ]
 
@@ -89,12 +120,19 @@ def published_row(task: str) -> list[str] | None:
     p = PUBLISHED.get(task)
     if not p:
         return None
-    return [p["name"], f"{p['EDA']:.1f}", f"{p['AUC']:.1f}"] + ["n/a"] * (len(COLUMNS) - 3)
+    cells = [p["name"], f"{p['EDA']:.1f}", "n/a", "n/a", f"{p['AUC']:.1f}"]
+    return cells + ["n/a"] * (len(COLUMNS) - len(cells))
 
 
-def build_table(results_dir: Path, task: str) -> tuple[str, dict[str, dict]]:
+def _md(header: list[str], rows: list[list[str]]) -> str:
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(r) + " |" for r in rows]
+    return "\n".join(lines)
+
+
+def load_entries(results_dir: Path, task: str) -> list[tuple[str, str, dict]]:
+    """[(stem, display name, result)] sorted by table group."""
     entries = []
-    loaded = {}
     for path in sorted(results_dir.glob("*.json")):
         try:
             res = json.loads(path.read_text())
@@ -106,17 +144,88 @@ def build_table(results_dir: Path, task: str) -> tuple[str, dict[str, dict]]:
         if c is None:
             continue
         group, name, key = c
-        entries.append((GROUPS.index(group), key, name, res))
-        loaded[path.stem] = res
+        entries.append((GROUPS.index(group), key, name, path.stem, res))
     entries.sort(key=lambda x: (x[0], x[1], x[2]))
+    return [(stem, name, res) for _, _, name, stem, res in entries]
 
-    lines = ["| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
+
+def build_table(results_dir: Path, task: str) -> tuple[str, dict[str, dict]]:
+    entries = load_entries(results_dir, task)
+    rows = []
     pub = published_row(task)
     if pub:
-        lines.append("| " + " | ".join(pub) + " |")
-    for _, _, name, res in entries:
-        lines.append("| " + " | ".join(row(name, res)) + " |")
-    return "\n".join(lines), loaded
+        rows.append(pub)
+    rows += [row(name, res) for _, name, res in entries]
+    return _md(COLUMNS, rows), {stem: res for stem, _, res in entries}
+
+
+def per_type_table(entries: list[tuple[str, str, dict]]) -> str | None:
+    have = [(n, r) for _, n, r in entries if "per_type" in r]
+    if not have:
+        return None
+    types = list(ERROR_TYPES)
+    for _, r in have:
+        for k in r["per_type"]["segment_detection"]:
+            if k not in types:
+                types.append(k)
+    totals = have[0][1]["per_type"]
+    header = (["System"] + [f"{t} seg (n={totals['segment_detection'].get(t, {}).get('total', 0)})"
+                            for t in types]
+              + [f"{t} alert (n={totals['alert_recall'].get(t, {}).get('total', 0)})"
+                 for t in types + ["Omission"]])
+    rows = []
+    for name, r in have:
+        sd, ar = r["per_type"]["segment_detection"], r["per_type"]["alert_recall"]
+        rows.append([name] + [_f(sd.get(t, {}).get("rate"), ".2f") for t in types]
+                    + [_f(ar.get(t, {}).get("rate"), ".2f") for t in types + ["Omission"]])
+    return _md(header, rows)
+
+
+def _stats_for(res: dict):
+    """Per video arrays aligned by video id, or None for files without them."""
+    pv = res.get("per_video") or []
+    if not pv or "eda_counts_sweep" not in pv[0]:
+        return None
+    return {v["video_id"]: (np.array(v["eda_counts_sweep"]), np.array(v["alert_counts"])) for v in pv}
+
+
+def paired_table(entries: list[tuple[str, str, dict]], ref_stem: str, n_boot: int = 2000) -> str | None:
+    by_stem = {s: (n, r) for s, n, r in entries}
+    if ref_stem not in by_stem:
+        return None
+    ref = _stats_for(by_stem[ref_stem][1])
+    if ref is None:
+        return None
+    rows = []
+    for stem, name, res in entries:
+        if stem == ref_stem:
+            continue
+        st = _stats_for(res)
+        if st is None:
+            continue
+        vids = sorted(set(st) & set(ref))
+        if not vids:
+            continue
+        A = (np.stack([st[v][0] for v in vids]), np.stack([st[v][1] for v in vids]))
+        B = (np.stack([ref[v][0] for v in vids]), np.stack([ref[v][1] for v in vids]))
+
+        def bal(x):
+            return lambda idx: float(np.nanmean(M.balanced_eda_from_counts(x[0][idx].sum(0))))
+
+        def f1(x):
+            return lambda idx: float(M.alert_f1_from_counts(x[1][idx].sum(0)))
+
+        db = M.paired_bootstrap(bal(A), bal(B), len(vids), n_boot)
+        df = M.paired_bootstrap(f1(A), f1(B), len(vids), n_boot)
+        rows.append([name, str(len(vids)),
+                     f"{db['diff'] * 100:+.1f}{_ci(db['ci95'], '+.1f', 100)}", _f(db["p"], ".3f"),
+                     f"{df['diff']:+.2f}{_ci(df['ci95'], '+.2f')}", _f(df["p"], ".3f")])
+    if not rows:
+        return None
+    ref_name = by_stem[ref_stem][0]
+    header = ["System", "videos", f"Diff balanced EDA pts vs {ref_name} [95% CI]", "p",
+              f"Diff alert F1 vs {ref_name} [95% CI]", "p"]
+    return _md(header, rows)
 
 
 def notes(task: str, loaded: dict[str, dict]) -> list[str]:
@@ -124,17 +233,23 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
     any_res = next(iter(loaded.values()), None)
     if any_res:
         n = any_res["n_videos"]
-        out.append(f"* {task} test split, {n} videos, 1 fps. EDA CI is a 95% bootstrap over videos.")
-    out.append("* EgoPED row copied from the EgoPER paper (CVPR 2024), not recomputed; its other "
-               "columns were not reported.")
+        out.append(f"* {task} test split, {n} videos, 1 fps. All CIs are 95% bootstraps that "
+                   f"resample whole videos.")
+    out.append("* EDA follows the official EgoPER code: ground truth segments (runs of the same "
+               "step and error state, background included), an error segment is right if any "
+               "frame is flagged, a normal one if none is, pooled over videos. \"EDA sweep\" is "
+               "the mean over 41 thresholds, as the official code reports it (we sweep [0, 1] "
+               "on our frame score); \"EDA@0.5\" is one operating point. The EgoPED row is copied "
+               "from the paper (CVPR 2024), not recomputed.")
     na = loaded.get(f"baseline_{task}_never_alert")
     if na:
-        out.append(f"* EDA is pooled over ground truth segments, and most segments are normal, so "
-                   f"\"never alert\" already reaches {na['egoper']['EDA'] * 100:.1f}. Read EDA "
-                   f"together with AUC and alert F1; EDA alone rewards staying silent. It also "
-                   f"means our EDA is not on the same scale as the published EgoPED 56.0 (a "
-                   f"silent system would beat it), so check our EDA against the official "
-                   f"definition before comparing the two.")
+        e = na["egoper"]
+        sweep = e.get("EDA_sweep", e["EDA"])
+        out.append(f"* Most segments are normal, so \"never alert\" already reaches EDA "
+                   f"{sweep * 100:.1f}, above the published EgoPED number. Pooled EDA rewards "
+                   f"silence. Balanced EDA (mean of error segment recall and normal segment "
+                   f"accuracy, swept the same way) puts any constant predictor at 50 and is the "
+                   f"fairer comparison; the paired tests use it.")
     fl = loaded.get(f"baseline_{task}_fixed_time_loo")
     if fl:
         s = fl["system"]
@@ -148,7 +263,7 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
                    "(no anomaly score). Noise p corrupts each step segment with probability p "
                    "(delete, replace or insert a random step; seed 0). It bounds what the graph "
                    "rules can catch with perfect recognition: slips, corrections and "
-                   "modifications are invisible to it. Alert F1 and AUC rise with a little noise "
+                   "modifications are invisible to it. Alert F1 rises with a little noise "
                    "because random alerts often land inside one of the many error intervals "
                    "(10 s tolerance), so alert F1 is a lenient measure.")
     hy, hn = loaded.get(f"{task}_hybrid"), loaded.get(f"{task}_hybrid_noanomaly")
@@ -156,8 +271,9 @@ def notes(task: str, loaded: dict[str, dict]) -> list[str]:
         out.append("* The anomaly score never raises an alert at the current threshold (hybrid and "
                    "its no anomaly ablation have the same alerts, and no graph raises none); it "
                    "only changes the frame score used by EDA and AUC.")
-    out.append("* Alert F1 is 0 when a system raises no alerts (precision undefined). Decide "
-               "latency excludes SigLIP encoding.")
+    out.append("* Alert F1 is 0 when a system has no true positive alerts. Decide latency "
+               "excludes SigLIP encoding. Paired p values are two sided bootstrap p values, "
+               "not corrected for multiple comparisons.")
     return out
 
 
@@ -165,12 +281,26 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default="results")
     ap.add_argument("--task", default="tea")
+    ap.add_argument("--reference", default=None, help="result stem for paired tests "
+                    "(default <task>_hybrid)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
     results_dir = Path(args.results)
     table, loaded = build_table(results_dir, args.task)
-    md = "\n".join([f"# SousVision results: EgoPER {args.task}", "", table, "", *notes(args.task, loaded), ""])
+    entries = load_entries(results_dir, args.task)
+    parts = [f"# SousVision results: EgoPER {args.task}", "", table, ""]
+    pt = per_type_table(entries)
+    if pt:
+        parts += ["## Per error type", "",
+                  "Segment columns: share of error segments with a flagged frame at the 0.5 "
+                  "threshold. Alert columns: share of error intervals hit by an alert.", "",
+                  pt, ""]
+    pd = paired_table(entries, args.reference or f"{args.task}_hybrid")
+    if pd:
+        parts += ["## Paired comparisons", "", pd, ""]
+    parts += ["## Notes", "", *notes(args.task, loaded), ""]
+    md = "\n".join(parts)
     out = Path(args.out) if args.out else results_dir / "table.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md, encoding="utf-8")

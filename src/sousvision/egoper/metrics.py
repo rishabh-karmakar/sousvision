@@ -138,3 +138,103 @@ def bootstrap_ci(per_video_values: list[float], n: int = 2000, alpha: float = 0.
     rng = np.random.default_rng(seed)
     means = rng.choice(v, size=(n, len(v)), replace=True).mean(axis=1)
     return float(np.quantile(means, alpha / 2)), float(np.quantile(means, 1 - alpha / 2))
+
+
+# ---------------- official style sweep, balanced EDA, video bootstrap ----------------
+# The official EgoPER evaluation reports EDA as the mean of the pooled strict EDA
+# over a sweep of 41 thresholds, not at one operating point. We mirror that on
+# our [0, 1] frame score. Pooled EDA is dominated by normal segments (about 85%
+# on tea), so a silent system scores high; balanced EDA (mean of error segment
+# and normal segment accuracy) puts a constant predictor at 50.
+SWEEP_THRESHOLDS = np.linspace(0.0, 1.0, 41)
+
+
+def eda_split_counts(gt_actions: np.ndarray, gt_errors: np.ndarray,
+                     pred_errors: np.ndarray) -> np.ndarray:
+    """[error correct, error total, normal correct, normal total] over gt segments."""
+    n = min(len(gt_actions), len(gt_errors), len(pred_errors))
+    out = np.zeros(4, dtype=np.int64)
+    start = 0
+    for i in range(1, n + 1):
+        if i == n or gt_actions[i] != gt_actions[start] or gt_errors[i] != gt_errors[start]:
+            err = bool(gt_errors[start])
+            flagged = bool(np.any(pred_errors[start:i]))
+            if err:
+                out[0] += int(flagged); out[1] += 1
+            else:
+                out[2] += int(not flagged); out[3] += 1
+            start = i
+    return out
+
+
+def eda_from_counts(c: np.ndarray) -> float:
+    """Pooled EDA from summed split counts (last axis of length 4)."""
+    c = np.asarray(c)
+    tot = c[..., 1] + c[..., 3]
+    return np.where(tot > 0, (c[..., 0] + c[..., 2]) / np.maximum(tot, 1), np.nan)
+
+
+def balanced_eda_from_counts(c: np.ndarray) -> float:
+    c = np.asarray(c, dtype=float)
+    err = np.where(c[..., 1] > 0, c[..., 0] / np.maximum(c[..., 1], 1), np.nan)
+    norm = np.where(c[..., 3] > 0, c[..., 2] / np.maximum(c[..., 3], 1), np.nan)
+    return np.nanmean(np.stack([err, norm]), axis=0)
+
+
+def sweep_counts(gt_actions: np.ndarray, gt_errors: np.ndarray, score: np.ndarray,
+                 thresholds: np.ndarray = SWEEP_THRESHOLDS) -> np.ndarray:
+    """(n_thresholds, 4) split counts, prediction = score >= threshold."""
+    n = min(len(gt_actions), len(gt_errors), len(score))
+    if n == 0:
+        return np.zeros((len(thresholds), 4), dtype=np.int64)
+    ga, ge, sc = np.asarray(gt_actions[:n]), np.asarray(gt_errors[:n], bool), np.asarray(score[:n], float)
+    change = np.flatnonzero((ga[1:] != ga[:-1]) | (ge[1:] != ge[:-1])) + 1
+    starts = np.concatenate([[0], change])
+    seg_max = np.maximum.reduceat(sc, starts)       # max score per gt segment
+    seg_err = ge[starts]
+    flagged = seg_max[None, :] >= np.asarray(thresholds)[:, None]
+    return np.stack([(flagged & seg_err).sum(1), np.full(len(thresholds), seg_err.sum()),
+                     (~flagged & ~seg_err).sum(1), np.full(len(thresholds), (~seg_err).sum())],
+                    axis=1).astype(np.int64)
+
+
+def video_bootstrap(stat, n_videos: int, n: int = 1000, alpha: float = 0.05,
+                    seed: int = 0) -> tuple[float, float]:
+    """CI of stat(indices) when whole videos are resampled with replacement."""
+    if n_videos == 0:
+        return float("nan"), float("nan")
+    rng = np.random.default_rng(seed)
+    vals = np.array([stat(rng.integers(0, n_videos, n_videos)) for _ in range(n)], dtype=float)
+    vals = vals[~np.isnan(vals)]
+    if len(vals) == 0:
+        return float("nan"), float("nan")
+    return float(np.quantile(vals, alpha / 2)), float(np.quantile(vals, 1 - alpha / 2))
+
+
+def paired_bootstrap(stat_a, stat_b, n_videos: int, n: int = 2000, seed: int = 0) -> dict:
+    """Difference stat_a - stat_b over the same resampled videos.
+
+    stat_x(indices) -> float. Returns the observed difference, its 95% CI and a
+    two sided bootstrap p value (share of resamples on the other side of 0).
+    """
+    idx = np.arange(n_videos)
+    obs = float(stat_a(idx) - stat_b(idx))
+    rng = np.random.default_rng(seed)
+    d = []
+    for _ in range(n):
+        s = rng.integers(0, n_videos, n_videos)
+        d.append(stat_a(s) - stat_b(s))
+    d = np.array(d, dtype=float)
+    d = d[~np.isnan(d)]
+    if len(d) == 0:
+        return {"diff": obs, "ci95": [float("nan")] * 2, "p": float("nan")}
+    p = 2 * min(np.mean(d <= 0), np.mean(d >= 0))
+    return {"diff": obs, "ci95": [float(np.quantile(d, 0.025)), float(np.quantile(d, 0.975))],
+            "p": float(min(1.0, p))}
+
+
+def alert_f1_from_counts(c: np.ndarray) -> float:
+    """c: (..., 3) of tp, fp, fn. F1 is 0 when there are no true positives."""
+    c = np.asarray(c, dtype=float)
+    tp, fp, fn = c[..., 0], c[..., 1], c[..., 2]
+    return np.where(tp > 0, 2 * tp / np.maximum(2 * tp + fp + fn, 1), 0.0)

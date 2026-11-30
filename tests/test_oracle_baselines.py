@@ -104,12 +104,26 @@ def test_oracle_and_baselines_end_to_end(synth, tmp_path):
     assert md.count("\n") == 1 + 5  # header, rule, 5 rows (no published row for quesadilla)
     assert md.index("never alert") < md.index("oracle steps, noise 0")
 
+    # official style and balanced EDA: a constant predictor is at 50 balanced
+    assert res["never_alert"]["egoper"]["EDA_balanced"] == pytest.approx(0.5)
+    assert res["flag_all"]["egoper"]["EDA_balanced"] == pytest.approx(0.5)
+    lo, hi = clean["egoper"]["EDA_sweep_ci95"]
+    assert lo <= clean["egoper"]["EDA_sweep"] <= hi
+    assert "Omission" in clean["per_type"]["alert_recall"]
+    entries = table.load_entries(out, "quesadilla")
+    assert "Omission alert" in table.per_type_table(entries)
+    paired = table.paired_table(entries, "oracle_quesadilla_noise0", n_boot=200)
+    assert paired.count("\n") == 1 + 4 and "never alert" in paired
+
 
 def test_table_published_row_and_vision_names(tmp_path):
     res = {"task": "tea", "n_videos": 2,
            "egoper": {"EDA": 0.7, "EDA_ci95": [0.6, 0.8], "micro_AUC": 0.55,
-                      "omission_IoU": 0.2, "omission_acc": 0.5},
+                      "omission_IoU": 0.2, "omission_acc": 0.5, "EDA_sweep": 0.7,
+                      "EDA_sweep_ci95": [0.6, 0.8], "EDA_thr": 0.72, "EDA_balanced_sweep": 0.6,
+                      "EDA_balanced_sweep_ci95": [0.5, 0.7], "micro_AUC_ci95": [0.5, 0.6]},
            "live": {"alert_precision": 0.5, "alert_recall": 0.5, "alert_f1": 0.5,
+                    "alert_f1_ci95": [0.4, 0.6],
                     "detection_delay_s_median": 3.0, "false_alerts_per_10min": 2.0,
                     "step_frame_acc": 0.3, "decide_ms_p50": 0.1, "decide_ms_p95": 0.2}}
     (tmp_path / "tea_hybrid.json").write_text(json.dumps(res))
@@ -117,6 +131,28 @@ def test_table_published_row_and_vision_names(tmp_path):
     (tmp_path / "junk.json").write_text("{not json")
     md, _ = table.build_table(tmp_path, "tea")
     lines = md.splitlines()
-    assert lines[2].startswith("| EgoPED (published) | 56.0 | 66.0 |")
-    assert "| SousVision hybrid | 70.0 [60.0, 80.0] | 55.0 |" in md
+    assert lines[2].startswith("| EgoPED (published) | 56.0 | n/a | n/a | 66.0 |")
+    assert ("| SousVision hybrid | 70.0 [60.0, 80.0] | 72.0 | 60.0 [50.0, 70.0] | "
+            "55.0 [50.0, 60.0] |") in md
+    assert "0.50 / 0.50 / 0.50 [0.40, 0.60]" in md
     assert lines[-1].startswith("| hybrid, no graph")
+
+
+def test_split_counts_sweep_and_paired_bootstrap():
+    from sousvision.egoper import metrics as M
+    ga = np.array([0, 0, 1, 1, 1, 2, 2, 0])
+    ge = np.array([0, 0, 0, 1, 1, 0, 0, 0], bool)  # step 1 has a normal then an error run
+    c = M.eda_split_counts(ga, ge, np.zeros(8, bool))
+    assert c.tolist() == [0, 1, 4, 4]  # 1 error segment missed, 4 normal ones right
+    assert M.balanced_eda_from_counts(c) == 0.5
+    sc = np.array([0, 0, 0, 0.9, 0, 0.4, 0, 0])
+    sw = M.sweep_counts(ga, ge, sc)
+    assert sw.shape == (41, 4)
+    assert (sw == np.stack([M.eda_split_counts(ga, ge, sc >= t) for t in M.SWEEP_THRESHOLDS])).all()
+    assert M.eda_from_counts(sw[20]).item() == 1.0  # threshold 0.5: only the error flagged
+    vals = np.array([0.2, 0.4, 0.6, 0.8])
+    same = M.paired_bootstrap(lambda i: vals[i].mean(), lambda i: vals[i].mean(), 4, n=200)
+    assert same["diff"] == 0 and same["p"] == 1.0
+    better = M.paired_bootstrap(lambda i: vals[i].mean() + 0.1, lambda i: vals[i].mean(), 4, n=200)
+    assert better["diff"] == pytest.approx(0.1) and better["p"] == 0.0
+    assert M.alert_f1_from_counts(np.array([0, 3, 2])) == 0.0
