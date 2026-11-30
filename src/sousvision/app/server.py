@@ -46,7 +46,11 @@ from ..graph import Step, StepGraph
 from ..pipeline import SousVision
 from .. import llm
 from ..recipe_parser import parse_recipe
+from ..classifier import ClassifierScorer
 from ..scorer import PrototypeScorer
+
+# best variant of scripts/recognition_study.py on EgoPER tea (grouped CV on training videos)
+CLASSIFIER_WINDOW, CLASSIFIER_C = 3, 10.0
 
 STATIC = Path(__file__).parent / "static"
 # defaults resolve against the repo checkout (src/sousvision/app/server.py -> repo),
@@ -57,6 +61,7 @@ RECIPES = Path(os.environ.get("SOUSVISION_RECIPES", _BASE / "recipes"))
 SCORER = os.environ.get("SOUSVISION_SCORER", "hybrid")
 ENCODER_KIND = os.environ.get("SOUSVISION_ENCODER", "fake" if SCORER == "scripted" else "siglip")
 PROTO_DIR = Path(os.environ.get("SOUSVISION_PROTOTYPES", _BASE / "artifacts/prototypes"))
+CLASSIFIER_DIR = Path(os.environ.get("SOUSVISION_CLASSIFIERS", _BASE / "artifacts/classifiers"))
 EGOPER_ROOT = Path(os.environ.get("SOUSVISION_EGOPER_ROOT", _BASE / "data/EgoPER"))
 MIN_TEACH_FRAMES = 10
 
@@ -103,14 +108,22 @@ def slug(name: str) -> str:
 def draft(graph: StepGraph) -> dict:
     """A recipe as the editor shows it: ordered steps, each maybe 'any order'
     with the step before it."""
+    # key = the step's id in this draft; fixable_until refers to keys, so the
+    # editor can reorder steps and the save endpoint maps keys to the new ids
     return {"name": graph.name, "source": graph.source,
-            "steps": [{"name": s.name, "description": s.description, "repeatable": s.repeatable,
-                       "any_order": flag}
+            "steps": [{"key": s.id, "name": s.name, "description": s.description,
+                       "repeatable": s.repeatable, "any_order": flag,
+                       "if_skipped": s.if_skipped, "fix": s.fix, "fixable_until": s.fixable_until}
                       for s, flag in zip(graph.steps, graph.any_order_flags())]}
 
 
-def taught_path(key: str) -> Path:
-    return PROTO_DIR / "taught" / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}.npz"
+def taught_path(key: str, suffix: str = ".npz") -> Path:
+    """Teach mode output: prototypes (.npz) and the step classifier (.joblib)."""
+    return PROTO_DIR / "taught" / f"{re.sub(r'[^A-Za-z0-9_-]+', '_', key)}{suffix}"
+
+
+def is_taught(key: str) -> bool:
+    return taught_path(key).exists() or taught_path(key, ".joblib").exists()
 
 
 def prototype_file(key: str, graph: StepGraph) -> tuple[Path | None, str]:
@@ -119,6 +132,19 @@ def prototype_file(key: str, graph: StepGraph) -> tuple[Path | None, str]:
     if taught.exists():
         return taught, "taught"
     egoper = PROTO_DIR / f"{graph.name.removeprefix('egoper_')}.npz"
+    if graph.name.startswith("egoper_") and egoper.exists():
+        return egoper, "egoper"
+    return None, ""
+
+
+def classifier_file(key: str, graph: StepGraph) -> tuple[Path | None, str]:
+    """Step classifier (classifier.py): taught first, then one trained on EgoPER
+    (scripts/recognition_study.py). It recognises steps far better than
+    prototypes (54% vs 36% of frames on EgoPER tea test)."""
+    taught = taught_path(key, ".joblib")
+    if taught.exists():
+        return taught, "taught"
+    egoper = CLASSIFIER_DIR / f"{graph.name.removeprefix('egoper_')}.joblib"
     if graph.name.startswith("egoper_") and egoper.exists():
         return egoper, "egoper"
     return None, ""
@@ -135,7 +161,7 @@ def list_recipes():
     keys = list(recipe_files())
     return {"recipes": keys, "scorer": SCORER, "vlm": VLMEscalator.enabled(),
             "llm": llm.available("llm"),
-            "taught": [k for k in keys if taught_path(k).exists()]}
+            "taught": [k for k in keys if is_taught(k)]}
 
 
 @app.get("/api/recipes/{key:path}")
@@ -199,6 +225,10 @@ class DraftStep(BaseModel):
     description: str = ""
     repeatable: bool = False
     any_order: bool = False
+    key: int | None = None             # id in the draft, see draft()
+    if_skipped: str = ""               # recovery knowledge (recovery.py)
+    fix: str = ""
+    fixable_until: int | None = None   # a draft key
 
 
 class SaveRequest(BaseModel):
@@ -212,11 +242,14 @@ def save_recipe(req: SaveRequest):
     """Save an edited recipe to recipes/custom/<name>.json so it survives restarts
     (and Teach mode can learn it)."""
     groups: list[list[Step]] = []
+    kept: list[DraftStep] = []
     for s in req.steps:
         name = s.name.strip()
         if not name:
             continue
-        step = Step(0, name, s.description.strip() or name, repeatable=s.repeatable)
+        step = Step(0, name, s.description.strip() or name, repeatable=s.repeatable,
+                    if_skipped=s.if_skipped.strip(), fix=s.fix.strip())
+        kept.append(s)
         if s.any_order and groups:
             groups[-1].append(step)
         else:
@@ -225,6 +258,12 @@ def save_recipe(req: SaveRequest):
         raise HTTPException(400, "the recipe has no steps")
     key = f"custom/{slug(req.name)}"
     g = StepGraph.from_groups(req.name.strip() or "recipe", groups, source=req.source)
+    # from_groups numbers steps 1..n in list order; map draft keys to the new ids
+    # (a fixable_until whose step was deleted is dropped)
+    new_id = {s.key: step.id for s, step in zip(kept, g.steps) if s.key is not None}
+    for s, step in zip(kept, g.steps):
+        if s.fixable_until is not None:
+            step.fixable_until = new_id.get(s.fixable_until)
     path = RECIPES / f"{key}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     g.save(path)
@@ -237,16 +276,15 @@ def delete_recipe(name: str):
     if not path.is_file():
         raise HTTPException(404, "no such recipe")
     path.unlink()
-    taught_path(f"custom/{slug(name)}").unlink(missing_ok=True)
+    forget_teaching(f"custom/{slug(name)}")
     return {"removed": f"custom/{slug(name)}"}
 
 
 @app.delete("/api/teach/{key:path}")
 def forget_teaching(key: str):
-    p = taught_path(key)
-    existed = p.exists()
-    if existed:
-        p.unlink()
+    existed = is_taught(key)
+    for suffix in (".npz", ".joblib"):
+        taught_path(key, suffix).unlink(missing_ok=True)
     return {"key": key, "removed": existed}
 
 
@@ -299,18 +337,31 @@ def ground_truth(video_id: str):
 
 # ---------------------------------------------------------------- sessions
 def make_pipeline(key: str, graph: StepGraph) -> tuple[SousVision, str]:
+    """Pick the best recogniser available for this recipe: with the default
+    "hybrid", a taught or EgoPER classifier, else prototypes mixed with text,
+    else zero shot text."""
     kind = SCORER
+    clf, clf_source = classifier_file(key, graph) if kind in ("hybrid", "classifier") else (None, "")
     proto, source = prototype_file(key, graph)
-    if kind in ("proto", "hybrid") and proto is None:
-        kind = "text"
     enc = None if kind == "scripted" else encoder()
-    scorer = build_scorer(kind, graph, enc, proto)
+    if clf is not None:
+        scorer = ClassifierScorer.load(clf)
+        kind, source = "classifier", clf_source
+    else:
+        if kind in ("proto", "hybrid", "classifier") and proto is None:
+            kind = "text"
+        elif kind == "classifier":
+            kind = "hybrid"
+        scorer = build_scorer(kind, graph, enc, proto)
+    if scorer.labels != [0] + graph.ids:  # recipe edited after teaching
+        scorer, kind, source = build_scorer("text", graph, enc), "text", ""
     escalator = VLMEscalator(graph) if VLMEscalator.enabled() else None
     # LLM recovery advice is opt in: a local model takes over a minute per alert,
     # and the alert would wait for it
     sv = SousVision(graph, scorer, encoder=enc, gate=ConfidenceGate(), escalator=escalator,
                     recovery_llm=os.environ.get("SOUSVISION_RECOVERY_LLM") == "1")
-    return sv, kind + (f" ({source} prototypes)" if source and kind != "text" else "")
+    what = "step classifier" if kind == "classifier" else "prototypes"
+    return sv, kind + (f" ({source} {what})" if source and kind != "text" else "")
 
 
 def decode_jpeg(data: str) -> tuple[Image.Image, bytes]:
@@ -339,11 +390,17 @@ class TeachBuffer:
     def fit_and_save(self) -> dict:
         if len(self.labels) < MIN_TEACH_FRAMES:
             raise ValueError(f"need at least {MIN_TEACH_FRAMES} frames, got {len(self.labels)}")
-        scorer = PrototypeScorer.fit(self.labels_order, np.stack(self.embs),
-                                     np.array(self.labels), k=2)
+        embs, labels = np.stack(self.embs), np.array(self.labels)
+        scorer = PrototypeScorer.fit(self.labels_order, embs, labels, k=2)
         path = taught_path(self.key)
         path.parent.mkdir(parents=True, exist_ok=True)
         scorer.save(path)
+        # the classifier is what sessions use; the frames arrive in time order, so
+        # the teach run is one "video" for the temporal pooling
+        if len(set(self.labels)) >= 2:
+            clf = ClassifierScorer.fit(self.labels_order, [embs], [labels],
+                                       window=CLASSIFIER_WINDOW, C=CLASSIFIER_C)
+            clf.save(taught_path(self.key, ".joblib"))
         missing = [self.graph.step(i).name for i in self.graph.ids if i not in scorer.protos]
         return {"path": str(path), "n_frames": len(self.labels), "missing": missing}
 

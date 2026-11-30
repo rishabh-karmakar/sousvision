@@ -116,7 +116,8 @@ def test_teach_mode_saves_prototypes_and_hybrid_uses_them(monkeypatch, tmp_path)
         assert (tmp_path / "protos" / "taught" / "demo_tea.npz").exists()
         assert "demo/tea" in client.get("/api/recipes").json()["taught"]
         ws.send_text(json.dumps({"type": "start", "recipe": "demo/tea"}))
-        assert "taught prototypes" in ws.receive_json()["scorer"]
+        assert ws.receive_json()["scorer"] == "classifier (taught step classifier)"
+    assert (tmp_path / "protos" / "taught" / "demo_tea.joblib").exists()
     assert client.delete("/api/teach/demo/tea").json()["removed"]
 
 
