@@ -142,3 +142,39 @@ def test_default_settings_are_quiet_on_a_clean_run_and_catch_a_skip():
     t = OnlineTracker(chain_graph(4))
     ev = run(t, [0] * 3 + [1] * 6 + [3] * 6 + [4] * 6)
     assert alerts(ev) == [EventType.SKIPPED, EventType.OMITTED] and 2 not in t.started
+
+
+def test_presets_per_recogniser(monkeypatch):
+    from sousvision.tracker import TrackerConfig
+    for var in [k for k in __import__("os").environ if k.startswith("SOUSVISION_")]:
+        monkeypatch.delenv(var)
+    tuned = TrackerConfig.for_scorer("classifier")
+    assert tuned == TrackerConfig()  # class defaults are the classifier tuning
+    assert TrackerConfig.for_scorer("oracle") == tuned
+    for kind in ("text", "proto", "hybrid", "scripted", "other"):
+        c = TrackerConfig.for_scorer(kind)
+        assert (c.ema_alpha, c.enter_threshold, c.min_consecutive, c.skip_prob_per_step) == \
+            (0.6, 0.35, 2, 0.0)
+    # env overrides still win over the preset
+    monkeypatch.setenv("SOUSVISION_ENTER_THRESHOLD", "0.5")
+    assert TrackerConfig.for_scorer("text").enter_threshold == 0.5
+    assert TrackerConfig.for_scorer("classifier").enter_threshold == 0.5
+
+
+def test_pipeline_picks_preset_from_scorer(monkeypatch):
+    import numpy as np
+    from helpers import chain_graph
+    from sousvision.classifier import ClassifierScorer
+    from sousvision.pipeline import SousVision
+    from sousvision.scorer import ScriptedScorer
+    from sousvision.tracker import TrackerConfig
+    for var in [k for k in __import__("os").environ if k.startswith("SOUSVISION_")]:
+        monkeypatch.delenv(var)
+    g = chain_graph(3)
+    assert SousVision(g, ScriptedScorer(g)).tracker.cfg == TrackerConfig.for_scorer("text")
+    rng = np.random.default_rng(0)
+    e, y = rng.normal(size=(40, 8)).astype(np.float32), np.repeat([0, 1, 2, 3], 10)
+    clf = ClassifierScorer.fit([0, 1, 2, 3], [e], [y], window=1, with_anomaly=False)
+    assert SousVision(g, clf).tracker.cfg == TrackerConfig()
+    pinned = TrackerConfig(enter_threshold=0.9)
+    assert SousVision(g, clf, tracker_cfg=pinned).tracker.cfg is pinned

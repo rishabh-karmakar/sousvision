@@ -53,7 +53,7 @@ def main() -> None:
                           args.text_temperature, args.proto_temperature)
     cfg = EvalConfig(fps=args.fps, use_graph=not args.no_graph, use_anomaly=not args.no_anomaly,
                      error_threshold=args.threshold)
-    tcfg = TrackerConfig.from_args(args)
+    tcfg = TrackerConfig.from_args(args, scorer=args.scorer)
     print(f"tracker: {tcfg.to_dict()}")
     res = evaluate(ds, scorer, args.emb_dir, args.split, cfg, tcfg, graph=graph)
     res["tracker"] = tcfg.to_dict()

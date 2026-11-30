@@ -71,7 +71,7 @@ def main() -> None:
     if args.tracker_config:  # also carries the tuned temperatures
         os.environ["SOUSVISION_TRACKER_CONFIG"] = args.tracker_config
     scorer = build_scorer(kind, graph, enc, proto, args.text_temperature, args.proto_temperature)
-    sv = SousVision(graph, scorer, encoder=enc, tracker_cfg=TrackerConfig.from_args(args))
+    sv = SousVision(graph, scorer, encoder=enc, tracker_cfg=TrackerConfig.from_args(args, scorer=kind))
 
     video = Path(args.video)
     t_end, t0 = 0.0, time.monotonic()

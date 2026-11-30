@@ -115,11 +115,26 @@ class TrackerConfig:
                                    # recognition gap (steps assumed done); 0 = no limit
 
     @classmethod
-    def from_env(cls, env=None, **overrides) -> "TrackerConfig":
-        """Defaults, then SOUSVISION_TRACKER_CONFIG (JSON file), then SOUSVISION_<FIELD>
-        env vars, then `overrides` that are not None (e.g. CLI flags)."""
+    def preset(cls, scorer: str | None) -> dict:
+        """Settings for a recogniser kind (see `PRESETS`). The class defaults are tuned
+        for the step classifier; their sharp probabilities let the tracker smooth
+        more and confirm later. On tea test the same settings cut zero shot text
+        recall 0.54 -> 0.11 and hybrid 0.44 -> 0.20, so recognisers that were not
+        tuned keep the original hand set values."""
+        return dict(PRESETS[SCORER_PRESET.get(scorer or "classifier", "untuned")])
+
+    @classmethod
+    def for_scorer(cls, scorer: str | None, env=None, **overrides) -> "TrackerConfig":
+        """`from_env` on top of the preset for this recogniser kind."""
+        return cls.from_env(env, scorer=scorer, **overrides)
+
+    @classmethod
+    def from_env(cls, env=None, scorer: str | None = None, **overrides) -> "TrackerConfig":
+        """Defaults (or the preset for `scorer`), then SOUSVISION_TRACKER_CONFIG (JSON
+        file), then SOUSVISION_<FIELD> env vars, then `overrides` that are not None
+        (e.g. CLI flags)."""
         env = os.environ if env is None else env
-        vals: dict = {}
+        vals: dict = cls.preset(scorer) if scorer else {}
         path = env.get("SOUSVISION_TRACKER_CONFIG")
         if path:
             data = json.loads(Path(path).read_text())
@@ -155,11 +170,33 @@ class TrackerConfig:
                            default=None)
 
     @classmethod
-    def from_args(cls, args) -> "TrackerConfig":
+    def from_args(cls, args, scorer: str | None = None) -> "TrackerConfig":
         env = dict(os.environ)
         if getattr(args, "tracker_config", None):
             env["SOUSVISION_TRACKER_CONFIG"] = args.tracker_config
-        return cls.from_env(env, **{f.name: getattr(args, f.name, None) for f in fields(cls)})
+        return cls.from_env(env, scorer=scorer,
+                            **{f.name: getattr(args, f.name, None) for f in fields(cls)})
+
+
+# Per recogniser tracker presets. "classifier" = the class defaults (tuned, see the
+# TrackerConfig docstring). "untuned" = the original hand set values, used by every
+# recogniser that has not been tuned. The oracle (ground truth steps) runs the
+# deployed tracker, so it uses the classifier preset.
+PRESETS: dict[str, dict] = {
+    "classifier": {},
+    "untuned": {"ema_alpha": 0.6, "enter_threshold": 0.35, "min_consecutive": 2,
+                "violation_min_prob": 0.6, "skip_prob_per_step": 0.0, "soft_done_prob": 0.0,
+                "max_skip_alert": 0},
+}
+SCORER_PRESET: dict[str, str] = {"classifier": "classifier", "oracle": "classifier"}
+
+
+def scorer_kind(scorer) -> str:
+    """Recogniser kind for preset lookup, from the scorer object."""
+    name = type(scorer).__name__
+    return {"ClassifierScorer": "classifier", "OracleScorer": "oracle", "TextScorer": "text",
+            "PrototypeScorer": "proto", "HybridScorer": "hybrid",
+            "ScriptedScorer": "scripted"}.get(name, "other")
 
 
 class OnlineTracker:

@@ -16,7 +16,7 @@ from .gate import ConfidenceGate, VLMEscalator, one_hot_probs
 from .graph import StepGraph
 from .recovery import suggest
 from .scorer import ScriptedScorer
-from .tracker import Event, OnlineTracker, TrackerConfig
+from .tracker import Event, OnlineTracker, TrackerConfig, scorer_kind
 
 
 @dataclass
@@ -38,6 +38,8 @@ class SousVision:
         self.graph = graph
         self.encoder = encoder
         self.scorer = scorer
+        if tracker_cfg is None:  # settings tuned for this kind of recogniser, plus env overrides
+            tracker_cfg = TrackerConfig.for_scorer(scorer_kind(scorer))
         self.tracker = OnlineTracker(graph, tracker_cfg)
         self.gate = gate
         self.escalator = escalator
