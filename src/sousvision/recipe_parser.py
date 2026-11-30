@@ -98,7 +98,8 @@ def heuristic_parse(text: str, name: str = "recipe") -> StepGraph:
         if _KEEP_HEADER.match(ln):
             keep = True
             continue
-        if keep and not _QUANTITY.match(ln):
+        # "3. Drain" is a numbered step, not "3 eggs"; only unnumbered lines can be quantities
+        if keep and (_NUMBERED.match(ln) or not _QUANTITY.match(ln)):
             lines.append(ln)
     numbered = [ln for ln in lines if _NUMBERED.match(ln) or _BULLET.match(ln)]
     if numbered:

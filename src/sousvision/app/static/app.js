@@ -57,12 +57,14 @@ function renderSteps(steps) {
   $("steps").innerHTML = steps.map((s) => `<li class="${s.status}${fresh.includes(s.id) ? " just" : ""}" data-id="${s.id}" tabindex="0" role="button" aria-expanded="${ui.open === s.id}"><span class="st-name">${s.name}</span><span class="st-tag">${({todo:"",active:"now",done:"done",skipped:"skipped",late:"late"})[s.status] || ""}</span>${ui.open === s.id ? ui.detail(s) : ""}</li>`).join("");
   if (!quietNow && mode === "cook") {
     for (const s of steps) if (s.status === "skipped" && prevStatus[s.id] && prevStatus[s.id] !== "skipped") ui.mark("skip", s.name);
-    for (const id of fresh) {
-      const s = steps.find((x) => x.id === id);
-      ui.mark(s.status === "late" ? "late" : "done", s.name);
-      const li = $("steps").querySelector(`[data-id="${id}"]`);
+    const done = fresh.map((id) => steps.find((x) => x.id === id));
+    for (const s of done) ui.mark(s.status === "late" ? "late" : "done", s.name);
+    // one celebration per update, even when several steps finish at once
+    if (done.length) {
+      const last = done[done.length - 1];
+      const li = $("steps").querySelector(`[data-id="${last.id}"]`);
       if (n && fin === n) ui.celebrate(null, true, "Recipe complete. Lovely work!");
-      else ui.celebrate(li, false, `${s.name}: done`);
+      else ui.celebrate(li, false, done.length > 1 ? `${done.length} steps done` : `${last.name}: done`);
     }
   }
   prevStatus = Object.fromEntries(steps.map((s) => [s.id, s.status]));

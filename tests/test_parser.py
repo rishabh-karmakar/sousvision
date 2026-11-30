@@ -48,3 +48,11 @@ def test_ingredient_quantities_skipped_and_meanwhile_is_any_order():
                                          "Toss the pasta with the garlic"]
     assert g.any_order_flags() == [False, False, True, False]
     assert g.step(4).repeatable
+
+
+def test_short_numbered_steps_are_not_ingredients():
+    g = heuristic_parse("1. Boil water\n2. Add pasta\n3. Drain", "p")
+    assert [s.name for s in g.steps] == ["Boil water", "Add pasta", "Drain"]
+    # an unnumbered quantity line is still an ingredient
+    g = heuristic_parse("3 eggs\nCrack the eggs into a bowl.", "o")
+    assert [s.name for s in g.steps] == ["Crack the eggs into a bowl"]

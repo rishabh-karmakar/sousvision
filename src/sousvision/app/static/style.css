@@ -64,6 +64,7 @@ button:disabled { opacity: .45; cursor: default; }
 #start { padding-inline: 24px; font: 800 18px/1 var(--display); }
 #stop { background: var(--ink); color: var(--panel); border-color: var(--ink); box-shadow: 0 4px 0 #000; }
 #stop:disabled { display: none; }
+body.running #start { display: none; } /* Finish takes its place during a session */
 #teach { color: var(--basil-deep); border-color: var(--basil); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #teach { color: var(--basil); } }
 .add-btn { border: 2px dashed var(--basil); color: var(--basil-deep); background: transparent; box-shadow: none; }
@@ -288,6 +289,14 @@ h2 { font: 800 14px/1 var(--display); text-transform: uppercase; letter-spacing:
 .ed-row input { min-height: 0; accent-color: var(--basil); width: 20px; height: 20px; }
 .ed-row button { padding: 2px 10px; min-height: 44px; min-width: 44px; box-shadow: 0 3px 0 var(--line); }
 #edSteps li:first-child .ed-any-label { display: none; }
+/* phones: checkboxes on one line, move/remove buttons together on the next, right aligned */
+@media (max-width: 480px) {
+  .ed-row { gap: 4px 6px; }
+  .ed-row::after { content: ""; flex-basis: 100%; order: 1; } /* line break before the buttons */
+  .ed-row button { order: 2; }
+  .ed-row .ed-up { margin-left: auto; }
+  .ed-row button { min-width: 44px; padding: 2px 8px; }
+}
 .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .small { font-size: 14px; color: var(--muted); }
 
