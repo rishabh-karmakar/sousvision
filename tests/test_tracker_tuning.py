@@ -8,10 +8,10 @@ import pytest
 from sousvision.factory import temperatures
 from sousvision.tracker import EventType, OnlineTracker, TrackerConfig
 
-from helpers import chain_graph, probs_for
+from helpers import RULES, chain_graph, probs_for
 
-# old behaviour (every new knob off), so each test isolates one mechanism
-OFF = dict(soft_done_prob=0.0, skip_prob_per_step=0.0, max_skip_alert=0)
+# untuned settings with every new knob off, so each test isolates one mechanism
+OFF = RULES.to_dict()
 
 
 def weak(labels, label, p=0.3):
@@ -133,3 +133,12 @@ def test_cli_flags_override_env(monkeypatch):
     TrackerConfig.add_cli_args(ap)
     cfg = TrackerConfig.from_args(ap.parse_args(["--min-consecutive", "3"]))
     assert cfg.ema_alpha == 0.5 and cfg.min_consecutive == 3
+
+
+def test_default_settings_are_quiet_on_a_clean_run_and_catch_a_skip():
+    clean = [0] * 3 + [1] * 6 + [2] * 6 + [3] * 6 + [4] * 6 + [0] * 3
+    t = OnlineTracker(chain_graph(4))  # tuned defaults
+    assert alerts(run(t, clean)) == [] and t.predicted_steps() == {1, 2, 3, 4}
+    t = OnlineTracker(chain_graph(4))
+    ev = run(t, [0] * 3 + [1] * 6 + [3] * 6 + [4] * 6)
+    assert alerts(ev) == [EventType.SKIPPED, EventType.OMITTED] and 2 not in t.started

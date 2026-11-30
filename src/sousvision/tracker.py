@@ -80,9 +80,19 @@ class TrackSegment:
 
 @dataclass
 class TrackerConfig:
-    """Tracker settings. The new knobs default to off (old behaviour) until tuned
-    defaults are chosen; `scripts/tune.py` searches them on EgoPER tea normal videos
-    with injected omissions and repeats (never the test split).
+    """Tracker settings, tuned for the step classifier (`classifier.py`), which is
+    what the app runs: `scripts/tune.py --scorer classifier --objective min-fa`
+    on EgoPER tea training + validation normal videos with injected omissions and
+    repeats, classifier refit per fold, never the test split. Rule: fewest false
+    alerts per 10 min while keeping recall >= 0.9 x the untuned recall. Output:
+    `results/tuned_tea_classifier.json`.
+
+    Untuned values (Nov 30): ema_alpha 0.6, enter_threshold 0.35, min_consecutive 2,
+    violation_min_prob 0.6, new knobs off. Hybrid prototype scorer tuning
+    (`results/tuned_tea.json`, F1 objective) chose ema_alpha 0.6, enter_threshold
+    0.35, min_consecutive 3, violation_min_prob 0.6, skip_prob_per_step 0.1,
+    soft_done_prob 0.2; on tea test it cut false alerts 4.4 -> 1.0 per 10 min
+    but alert recall 0.44 -> 0.15, so it is not used.
 
     Change them without code edits: `TrackerConfig.from_env()` (used whenever no
     config is passed) reads `SOUSVISION_<FIELD>` env vars, e.g.
@@ -90,14 +100,14 @@ class TrackerConfig:
     whole file (a tune.py output or a plain {field: value} dict).
     """
 
-    ema_alpha: float = 0.6         # weight of the newest frame
-    enter_threshold: float = 0.35  # smoothed prob needed to call a step present
-    min_consecutive: int = 2       # ticks a new label must persist (2 s at 1 fps)
+    ema_alpha: float = 0.4         # weight of the newest frame
+    enter_threshold: float = 0.3   # smoothed prob needed to call a step present
+    min_consecutive: int = 3       # ticks a new label must persist (3 s at 1 fps)
     anomaly_threshold: float = 0.8 # mean anomaly over the window that raises an ANOMALY alert
     anomaly_window: int = 3        # ticks averaged for the anomaly alert
-    violation_min_prob: float = 0.6  # a step change that breaks the graph needs this much
+    violation_min_prob: float = 0.5  # a step change that breaks the graph needs this much
                                      # mean confidence, else it is held (likely a misread)
-    skip_prob_per_step: float = 0.0  # extra confidence a skip alert needs per missing
+    skip_prob_per_step: float = 0.1  # extra confidence a skip alert needs per missing
                                      # step beyond the first
     soft_done_prob: float = 0.0    # a missing step whose smoothed prob peaked this high
                                    # since its last started ancestor counts as done; 0 = off
