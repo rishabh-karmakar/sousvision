@@ -30,7 +30,9 @@ Added for the live MVP (Nov 30 2026):
 
 * Step classifier (`classifier.py`, `scripts/recognition_study.py`): logistic regression on SigLIP embeddings with 3 s causal pooling, chosen by grouped CV on training videos. Tea test step accuracy 54% vs 36% for single-frame prototypes. Saved to `artifacts/classifiers/<task>.joblib`; Teach mode also fits one (`taught/<recipe>.joblib`). The app prefers a classifier when one exists. With the old tracker: alert F1 0.52, 8.4 false alerts per 10 min; with the tuned tracker from the `tracker-tuning` worktree (not merged yet): F1 0.43, 3.7 false alerts per 10 min. Those comparisons were made on the test split, so rerun `scripts/tune.py` with the classifier before reporting.
 
-Next (Dec 1 to 5): tea eval numbers (text, proto, hybrid, ablations, oracle upper bound), tune `TrackerConfig` and temperature on validation and on taught runs, results table, rehearsal. Demo Dec 5.
+* Tea evaluation (Nov 30, `results/table.md`, recipe below): text, proto, hybrid, classifier, the no graph and no anomaly ablations, an oracle upper bound (ground truth steps through the tracker, with a segment noise sweep pooled over 5 seeds), and three trivial baselines (never alert, one alert at a fixed time, flag every frame). EDA now follows the official code (mean over a 41 threshold sweep), plus balanced EDA, video bootstrap CIs on EDA, AUC and alert F1, per error type tables, paired bootstrap tests against the hybrid, and an SVG ROC figure.
+
+Next (Dec 1 to 5): rerun the table after the tracker tuning merges, rehearsal. Demo Dec 5.
 
 Not built yet: see Milestones below.
 
@@ -60,7 +62,7 @@ Probabilities always use the label order `[0, *graph.ids]`, where 0 is backgroun
 | `src/sousvision/pipeline.py` | `SousVision`: image or embedding to `TickResult`, UI `state()` |
 | `src/sousvision/egoper/` | `data.py` loader, `task_graphs.py`, `metrics.py`, `evaluate.py`, `synthetic.py` |
 | `src/sousvision/app/` | `server.py` and `static/` (plain HTML, CSS, JS, no build step) |
-| `scripts/` | `extract_embeddings.py`, `build_prototypes.py`, `run_egoper_eval.py`, `build_egoper_recipes.py`, `make_synthetic.py` |
+| `scripts/` | `extract_embeddings.py`, `build_prototypes.py`, `run_egoper_eval.py`, `run_classifier_eval.py`, `run_oracle_eval.py`, `run_baselines.py`, `make_results_table.py`, `plot_roc.py`, `build_egoper_recipes.py`, `make_synthetic.py` |
 | `recipes/demo/` | Hand written demo recipes (tea, quesadilla) for the live app |
 | `tests/` | Unit and end to end tests; must stay runnable without GPU, network or data |
 
@@ -111,13 +113,15 @@ Everything falls back gracefully when these are unset.
 
 | Metric | Where | Notes |
 | --- | --- | --- |
-| EDA | `metrics.eda` | Per ground truth segment: any predicted error frame inside equals the segment being an error |
+| EDA | `metrics.eda`, `metrics.sweep_counts` | Per ground truth segment: any predicted error frame inside equals the segment being an error. The official code reports the mean over a 41 threshold sweep (`EDA_sweep`); `EDA_thr` is one threshold |
+| Balanced EDA | `metrics.balanced_eda_from_counts` | Mean of error segment recall and normal segment accuracy. About 85% of tea segments are normal, so plain EDA gives a silent system 83.7; balanced EDA gives any constant predictor 50. Use it to compare systems |
 | Micro frame AUC | `metrics.micro_auc` | ROC over all frames from a continuous score (graph flag max anomaly) |
 | Omission IoU, accuracy | `metrics.omission_iou_acc` | Predicted omitted = graph steps never started |
 | Alert precision, recall, F1 | `metrics.match_alerts` | Alert must fire between error start and 10 s after its end. Omissions use the first dependent step's segment as their interval |
 | Detection delay, share within 10 s, false alerts per 10 min | `evaluate.summarize` | Live usefulness |
 | Step frame accuracy, escalation rate, decide latency p50/p95 | `evaluate.summarize` | Recognition, cascade cost, speed |
-| 95% bootstrap CI | `metrics.bootstrap_ci` | Over videos; add paired tests when comparing systems |
+| 95% bootstrap CI | `metrics.video_bootstrap`, `metrics.paired_bootstrap` | Resample whole videos. `make_results_table.py` runs paired tests against the hybrid |
+| Per error type | `summarize()["per_type"]` | Share of error segments flagged and alert recall, per EgoPER error type plus omissions |
 
 Published EgoPED numbers (EDA, micro AUC per task) are the external baseline; copy them from the paper into the results table, do not recompute.
 
@@ -150,7 +154,7 @@ One local NVIDIA GPU with 8 GB. SigLIP base in fp16 uses well under 2 GB. Cache 
 - [ ] LLM graph quality experiment (edge F1 against `task_graphs.py`)
 - [ ] Session logging in the app (frames off by default, events and timings on) for the user study
 - [ ] Async VLM escalation in the server (it currently blocks the tick)
-- [ ] Results table, ROC plots and per error type breakdown for the report
+- [x] Results table, ROC plots and per error type breakdown for the report
 - [ ] Demo video: live run catching a skipped step, a repeat, a clean run, and a pasted recipe
 
 ## Known behaviour and pitfalls
@@ -158,7 +162,12 @@ One local NVIDIA GPU with 8 GB. SigLIP base in fp16 uses well under 2 GB. Cache 
 * A misrecognized slip can look like a later step and trigger a false skip. `TrackerConfig.violation_min_prob` holds low confidence graph violations; tune it on validation.
 * EgoPER omissions have no timestamps, so alert matching uses the first dependent step as the interval (`evaluate.error_intervals`).
 * Softmax temperature matters a lot. At 0.03 the probabilities were flat and the tracker never confirmed a step; defaults are now 0.01 (text) and 0.005 (prototypes) in `factory.py`. Sweep them on validation.
-* First tea test numbers (Nov 30, untuned, `results/tea_*.json`): hybrid EDA 70.8 [67.8, 73.8], AUC 55.0, alert F1 0.50, 4.4 false alerts per 10 min; proto EDA 55.5, alert F1 0.46. Step frame accuracy is only 23 to 29%, so recognition is the bottleneck; steps 6 to 9 of tea (steep, bin, honey, stir) are often missed and cause false skip alerts.
+* Tea test numbers (Nov 30, untuned tracker, `results/table.md`). Balanced EDA (sweep): hybrid 61.1 [58.4, 64.2], classifier 59.6, proto 61.2, text 59.7, oracle 60.6, fixed time baseline 59.6. None of these differ significantly from the hybrid. Alert F1: hybrid 0.50 (4.4 false alerts per 10 min), classifier 0.52 (8.4), fixed time 0.36 (p 0.003 vs hybrid). Micro AUC is 53 to 56 for every system.
+* Recognition is not the only bottleneck. With perfect step labels (the oracle), the graph rules flag only 17% of slip segments and 44% of modifications, and alert recall is 0.38. Better step recognition (classifier 36% vs hybrid 23% through the tracker) does not move balanced EDA. The gain has to come from detecting errors within a segment (anomaly score, slips, corrections, modifications).
+* Anomaly alerts never fire at `anomaly_threshold` 0.8 (hybrid and `--no-anomaly` raise the same alerts). The anomaly frame score still helps: graph only balanced EDA is 56.1, below the hybrid (p < 0.001).
+* Tea training (42) and validation (3) hold no error videos; all 32 error videos are in test. Validation can tune false alerts only. The fixed time baseline picks t leave one video out on test.
+* Plain EDA rewards silence: never alert scores 83.7 (sweep), above the published EgoPED 56.0. Report balanced EDA next to it.
+* Reproduce the table (about 10 minutes): `run_oracle_eval.py --noise 0 0.1 0.2 0.3`, `run_baselines.py`, `run_egoper_eval.py --scorer text|proto|hybrid` plus hybrid `--no-graph` and `--no-anomaly`, `run_classifier_eval.py --w-text 0` and `0.3`, then `make_results_table.py` and `plot_roc.py`.
 * Repeatable steps (stir, flip) never raise repeat alerts, and returning to a step after only repeatable side steps counts as a continuation.
 
 ## Conventions

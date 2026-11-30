@@ -40,6 +40,8 @@ VISION_NAMES = {
     "text": "SousVision text (zero shot)",
     "proto": "SousVision proto (few shot)",
     "hybrid": "SousVision hybrid",
+    "classifier": "SousVision classifier",
+    "classifier_text0.3": "classifier + text (w 0.3)",
     "hybrid_nograph": "hybrid, no graph (anomaly only)",
     "hybrid_noanomaly": "hybrid, no anomaly (graph only)",
 }

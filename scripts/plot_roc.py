@@ -13,12 +13,13 @@ import json
 from html import escape
 from pathlib import Path
 
-# Categorical slots 1 to 4 of the reference chart palette, fixed order.
+# Categorical slots 1 to 5 of the reference chart palette, fixed order.
 SERIES = [
     ("{task}_hybrid", "SousVision hybrid", "#2a78d6"),
     ("{task}_proto", "proto (few shot)", "#eb6834"),
     ("{task}_text", "text (zero shot)", "#1baf7a"),
     ("oracle_{task}_noise0", "oracle steps (no noise)", "#eda100"),
+    ("{task}_classifier", "step classifier", "#e87ba4"),
 ]
 INK, INK2, MUTED, GRID, AXIS, SURFACE = "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7", "#fcfcfb"
 
