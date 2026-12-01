@@ -46,6 +46,7 @@ from ..graph import Step, StepGraph
 from ..pipeline import SousVision
 from .. import llm
 from ..recipe_parser import parse_recipe
+from ..align import AlignMonitor
 from ..classifier import ClassifierScorer
 from .session_log import SessionLog
 from .phone import PhoneLink, pair_message
@@ -373,13 +374,30 @@ def make_pipeline(key: str, graph: StepGraph) -> tuple[SousVision, str]:
         scorer = build_scorer(kind, graph, enc, proto)
     if scorer.labels != [0] + graph.ids:  # recipe edited after teaching
         scorer, kind, source = build_scorer("text", graph, enc), "text", ""
+    aligner = None
+    bundle = aligner_file(clf) if kind == "classifier" else None
+    if bundle is not None:
+        try:
+            aligner = AlignMonitor.load(bundle, graph)
+        except (ValueError, KeyError) as exc:  # recipe edited after calibration
+            print(f"[align] ignoring {bundle}: {exc}")
     escalator = VLMEscalator(graph) if VLMEscalator.enabled() else None
     # LLM recovery advice is opt in: a local model takes over a minute per alert,
     # and the alert would wait for it
     sv = SousVision(graph, scorer, encoder=enc, gate=ConfidenceGate(), escalator=escalator,
-                    recovery_llm=os.environ.get("SOUSVISION_RECOVERY_LLM") == "1")
+                    recovery_llm=os.environ.get("SOUSVISION_RECOVERY_LLM") == "1", aligner=aligner)
     what = "step classifier" if kind == "classifier" else "prototypes"
-    return sv, kind + (f" ({source} {what})" if source and kind != "text" else "")
+    return sv, (kind + (f" ({source} {what})" if source and kind != "text" else "")
+                + (" + alignment error detector" if aligner is not None else ""))
+
+
+def aligner_file(clf: Path | None) -> Path | None:
+    """Calibrated graph alignment bundle stored next to the step classifier
+    (scripts/fit_aligner.py). SOUSVISION_ALIGN=0 turns it off."""
+    if clf is None or os.environ.get("SOUSVISION_ALIGN") == "0":
+        return None
+    path = Path(clf).with_suffix(".align.json")
+    return path if path.exists() else None
 
 
 def decode_jpeg(data: str) -> tuple[Image.Image, bytes]:
