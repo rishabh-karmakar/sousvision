@@ -50,9 +50,11 @@ def error_intervals(ann: VideoAnnotation, graph: StepGraph | None = None,
 
 def run_video(graph: StepGraph, scorer, embs: np.ndarray, ann: VideoAnnotation,
               cfg: EvalConfig, tracker_cfg: TrackerConfig | None = None,
-              gate_cfg: GateConfig | None = None, gt_omitted: set[int] | None = None) -> dict:
+              gate_cfg: GateConfig | None = None, gt_omitted: set[int] | None = None,
+              aligner=None) -> dict:
+    """aligner: optional align.AlignMonitor; its anomaly alerts count as alerts."""
     gate = ConfidenceGate(gate_cfg)
-    sv = SousVision(graph, scorer, tracker_cfg=tracker_cfg, gate=gate, recovery=False)
+    sv = SousVision(graph, scorer, tracker_cfg=tracker_cfg, gate=gate, recovery=False, aligner=aligner)
     n = len(embs)
     anomaly = np.zeros(n)
     decide_ms = []

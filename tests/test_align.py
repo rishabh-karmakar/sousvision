@@ -6,8 +6,8 @@ from pathlib import Path
 import numpy as np
 
 from helpers import chain_graph, probs_for
-from sousvision.align import (AlignConfig, AlignGraph, DurationModel, OnlineAligner, SegmentConfig,
-                              decode, flag_segments, offline_decode, segment_scores, segments)
+from sousvision.align import (AlignConfig, AlignGraph, AlignMonitor, DurationModel, OnlineAligner, SegmentConfig,
+                              decode, fit_bundle, flag_segments, offline_decode, segment_scores, segments)
 from sousvision.graph import Step, StepGraph
 
 
@@ -95,6 +95,69 @@ def test_segment_score_paints_whole_segment_and_alerts_causally():
     flags, alerts = flag_segments(segs, 12, threshold=0.5)
     assert flags.tolist() == [False] * 6 + [True] * 6
     assert alerts == [6.0]  # first frame of the segment already crosses
+
+
+def _bundle(graph, threshold=0.5, lag=2):
+    labels = [0] + graph.ids
+    norm = [np.array([0] * 2 + [s for s in graph.ids for _ in range(k)] + [0] * 2) for k in (5, 7, 9)]
+    probs = [np.stack([probs_for(labels, int(x), 0.9) for x in y]) for y in norm]
+    b = fit_bundle(graph, probs, norm, AlignConfig(theta=0.2, lag=lag), SegmentConfig(1.0, 1.0, 0.15), 0.9,
+                   fold_of=[0, 1, 2])
+    b["threshold"] = threshold
+    return b
+
+
+def test_monitor_matches_offline_segments_and_scores():
+    g = chain_graph(4)
+    probs = np.random.default_rng(3).dirichlet(np.ones(5) * 0.3, size=60)
+    b = _bundle(g)
+    mon = AlignMonitor(g, b)
+    for t, p in enumerate(probs):
+        mon.update(float(t), p)
+    mon.finalize()
+    off = segment_scores(decode(mon.ag, probs), probs, mon.labels, mon.dur, mon.seg_cfg)
+    assert [(c["step"], c["start"], c["end"]) for c in mon.closed] == [(s["step"], s["start"], s["end"]) for s in off]
+    assert np.allclose([c["score"] for c in mon.closed], [s["score"] for s in off])
+    assert mon.flags == decode(mon.ag, probs)["flags"].tolist()
+
+
+def test_pipeline_raises_alignment_alert_on_a_wrong_looking_step():
+    from sousvision.pipeline import SousVision
+    from sousvision.scorer import ScriptedScorer
+    from sousvision.tracker import EventType
+
+    g = chain_graph(3)
+    labels = [0] + g.ids
+    mon = AlignMonitor(g, _bundle(g, threshold=0.45))
+    sv = SousVision(g, ScriptedScorer(g), recovery=False, aligner=mon)
+    seq = [1] * 6 + [2] * 6 + [3] * 6
+    alerts = []
+    for t, s in enumerate(seq):
+        p = probs_for(labels, s, 0.9)
+        if 6 <= t < 12:  # step 2 happens, but the recogniser is unsure what it is
+            p = np.array([0.15, 0.2, 0.35, 0.3])
+        alerts += [e for e in sv.process_probs(p, float(t)).events if e.type is EventType.ANOMALY]
+    alerts += [e for e in sv.finalize(18.0) if e.type is EventType.ANOMALY]
+    assert len(alerts) == 1 and alerts[0].step_id == 2 and 8 <= alerts[0].t <= 14
+    assert "Step 2" in alerts[0].message or "step 2" in alerts[0].message
+    assert sv.state()["align"]["threshold"] == 0.45
+    assert any(e["type"] == "anomaly" for e in sv.state()["events"])
+
+
+def test_bundle_round_trip_and_label_check(tmp_path):
+    import json
+    g = chain_graph(3)
+    b = _bundle(g)
+    path = tmp_path / "clf.align.json"
+    path.write_text(json.dumps(b))
+    mon = AlignMonitor.load(path, g)
+    assert mon.threshold == b["threshold"] and mon.dur.mu == {int(k): v for k, v in b["durations"]["mu"].items()}
+    try:
+        AlignMonitor(chain_graph(4), b)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("label mismatch not caught")
 
 
 def test_eval_script_imports():

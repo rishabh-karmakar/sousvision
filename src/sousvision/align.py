@@ -260,28 +260,65 @@ def _runs(x: np.ndarray) -> list[tuple[int, int, int]]:
     return [(int(x[a]), int(a), int(b)) for a, b in zip(s, e)]
 
 
-def segments(steps: np.ndarray, min_len: int) -> list[tuple[int, int, int]]:
-    """Runs of the decoded step label; runs shorter than min_len join the previous one."""
-    out: list[tuple[int, int, int]] = []
-    for lab, s, e in _runs(np.asarray(steps)):
-        if out and (e - s < min_len or lab == out[-1][0]):
-            out[-1] = (out[-1][0], out[-1][1], e)
+class OnlineSegmenter:
+    """Cuts a stream of decided step labels into activity segments. A different
+    label only opens a new segment once it has lasted `min_len` frames; shorter
+    runs stay in the current segment. Offline (`segments`) and live
+    (`AlignMonitor`) both use this class, so they cut identically."""
+
+    def __init__(self, min_len: int):
+        self.min_len = max(1, int(min_len))
+        self.label: int | None = None
+        self.start = 0
+        self.pending: tuple[int, int, int] | None = None  # label, first frame, count
+        self.i = 0
+
+    def push(self, label: int) -> tuple[int, int, int] | None:
+        """Add frame i's label. Returns the closed segment (label, start, end) when
+        this frame confirms a new one, else None."""
+        label, i = int(label), self.i
+        self.i += 1
+        if self.label is None:
+            self.label, self.start = label, i
+            return None
+        if label == self.label:
+            self.pending = None
+            return None
+        if self.pending is not None and self.pending[0] == label:
+            self.pending = (label, self.pending[1], self.pending[2] + 1)
         else:
-            out.append((lab, s, e))
-    return out
+            self.pending = (label, i, 1)
+        if self.pending[2] >= self.min_len:
+            closed = (self.label, self.start, self.pending[1])
+            self.label, self.start, self.pending = label, self.pending[1], None
+            return closed
+        return None
+
+    def close(self) -> tuple[int, int, int] | None:
+        """End of stream: the open segment, with any short pending run absorbed."""
+        if self.label is None:
+            return None
+        return (self.label, self.start, self.i)
+
+
+def segments(steps: np.ndarray, min_len: int) -> list[tuple[int, int, int]]:
+    """Segments (label, start, end) of a decoded label sequence (see OnlineSegmenter)."""
+    seg = OnlineSegmenter(min_len)
+    out = [c for c in (seg.push(x) for x in np.asarray(steps)) if c is not None]
+    last = seg.close()
+    return out + ([last] if last else [])
 
 
 def segment_scores(dec: dict, probs: np.ndarray, labels: list[int], dur: DurationModel,
                    cfg: SegmentConfig, fps: float = 1.0) -> list[dict]:
     """One record per segment: frames [start, end), the step the graph expects
-    (majority of the decoded path), the three cues, the final score and the
+    (the segment's decoded label), the three cues, the final score and the
     running score per frame (cues over the frames seen so far; before the segment
     ends only an overlong duration counts), which `flag_segments` uses for alert
     times."""
     col = {lab: i for i, lab in enumerate(labels)}
     out = []
-    for _, s, e in segments(dec["steps"], cfg.min_len):
-        step = int(np.bincount(dec["steps"][s:e]).argmax())
+    for step, s, e in segments(dec["steps"], cfg.min_len):
         p = probs[s:e, col[step]]
         drop = dec["flags"][s:e].astype(float)
         k = np.arange(1, e - s + 1)
@@ -313,3 +350,165 @@ def flag_segments(segs: list[dict], n: int, threshold: float, fps: float = 1.0,
             t = sg["start"] + (int(hit[0]) if len(hit) else sg["end"] - sg["start"] - 1)
             alerts.append(t / fps)
     return flags, alerts
+
+
+# ---------------------------------------------------------------- live monitor
+class AlignMonitor:
+    """Live use: feed the recogniser's probabilities once per tick. Frames are
+    decided `lag` ticks late (exactly as `decode` does), cut into segments by
+    `OnlineSegmenter`, and one anomaly event is raised per segment: as soon as
+    the score over its confirmed frames reaches the threshold (only an overlong
+    duration counts while it is open), or when it closes with a final score
+    (which also counts a too short duration) at or above it. Closed segments get
+    the same final scores as `segment_scores` on the offline decode.
+
+    The bundle (see `fit_bundle`) holds the decoder and segment settings, the
+    threshold and the normal step durations. It is calibrated for one recogniser,
+    so it is stored next to that recogniser's file as `<classifier>.align.json`."""
+
+    def __init__(self, graph: StepGraph, bundle: dict):
+        self.graph = graph
+        self.bundle = bundle
+        self.align_cfg = AlignConfig(**bundle["align"])
+        self.seg_cfg = SegmentConfig(**bundle["segment"])
+        self.threshold = float(bundle["threshold"])
+        self.fps = float(bundle.get("fps", 1.0))
+        self.dur = DurationModel({int(k): v for k, v in bundle["durations"]["mu"].items()},
+                                 {int(k): v for k, v in bundle["durations"]["sd"].items()})
+        self.ag = AlignGraph(graph, self.align_cfg)
+        self.labels = self.ag.labels
+        if bundle.get("labels") and list(bundle["labels"]) != self.labels:
+            raise ValueError("aligner bundle labels do not match the recipe graph")
+        self.reset()
+
+    @classmethod
+    def load(cls, path, graph: StepGraph) -> "AlignMonitor":
+        import json
+        from pathlib import Path
+        return cls(graph, json.loads(Path(path).read_text()))
+
+    def reset(self) -> None:
+        self.al = OnlineAligner(self.ag)
+        self.seg = OnlineSegmenter(self.seg_cfg.min_len)
+        self.probs: list[np.ndarray] = []
+        self.times: list[float] = []
+        self.flags: list[bool] = []
+        self.steps: list[int] = []
+        self.closed: list[dict] = []   # {step, start, end, score, alerted}
+        self._alerted = False
+
+    # -------- scoring --------
+    def _cues(self, step: int, s: int, e: int) -> tuple[float, float, float]:
+        n = e - s
+        if n <= 0:
+            return 0.0, 0.0, 0.0
+        col = self.labels.index(step)
+        miss = 1 - float(np.mean([self.probs[k][col] for k in range(s, e)]))
+        drop = float(np.mean(self.flags[s:e]))
+        z = self.dur.z(step, n / self.fps) if step else 0.0
+        return miss, drop, z
+
+    def _score(self, step: int, s: int, e: int, final: bool) -> float:
+        miss, drop, z = self._cues(step, s, e)
+        c = self.seg_cfg
+        return c.w_miss * miss + c.w_drop * drop + c.w_dur * (abs(z) if final else max(0.0, z))
+
+    def _event(self, step: int, s: int, e: int, t: float, final: bool):
+        from .tracker import Event, EventType
+        miss, drop, z = self._cues(step, s, e)
+        c = self.seg_cfg
+        parts = {"look": c.w_miss * miss, "fit": c.w_drop * drop,
+                 "time": c.w_dur * (abs(z) if final else max(0.0, z))}
+        why = max(parts, key=parts.get)
+        name = self.graph.step(step).name if step else ""
+        if not step:
+            msg = "Something unexpected is happening between steps."
+        elif why == "time":
+            msg = f"{name} is taking much longer than usual." if z > 0 else f"{name} was much shorter than usual."
+        elif why == "fit":
+            msg = f"What is happening now does not fit the recipe at {name}."
+        else:
+            msg = f"{name} does not look like it usually does."
+        return Event(EventType.ANOMALY, t, step or None, message=msg)
+
+    def _close(self, seg: tuple[int, int, int], t: float) -> list:
+        step, s, e = seg
+        score = self._score(step, s, e, final=True)
+        events = []
+        if not self._alerted and score >= self.threshold:
+            events.append(self._event(step, s, e, t, final=True))
+        self.closed.append({"step": step, "start": s, "end": e, "score": score,
+                            "alerted": self._alerted or bool(events)})
+        self._alerted = False
+        return events
+
+    def _decided(self, state: int, err: bool) -> list:
+        self.flags.append(bool(err))
+        self.steps.append(int(self.ag.step_of[state]))
+        t = self.times[-1]
+        closed = self.seg.push(self.steps[-1])
+        events = self._close(closed, t) if closed is not None else []
+        # open segment, confirmed frames only (a pending run may still split off)
+        end = self.seg.pending[1] if self.seg.pending is not None else self.seg.i
+        if not self._alerted and self._score(self.seg.label, self.seg.start, end, final=False) >= self.threshold:
+            events.append(self._event(self.seg.label, self.seg.start, end, t, final=False))
+            self._alerted = True
+        return events
+
+    # -------- api --------
+    def update(self, t: float, probs: np.ndarray) -> list:
+        """One tick. Returns anomaly events (tracker.Event), usually none."""
+        p = np.asarray(probs, float)
+        self.probs.append(p)
+        self.times.append(float(t))
+        self.al.step(self.ag.emissions(p[None])[0])
+        if len(self.probs) - 1 < self.align_cfg.lag:
+            return []
+        s, err = self.al.backtrack(self.align_cfg.lag)
+        return self._decided(s, err)
+
+    def finalize(self, t: float | None = None) -> list:
+        """End of session: decide the last `lag` frames and close the open segment."""
+        n = len(self.probs)
+        if n == 0:
+            return []
+        events = []
+        for i in range(len(self.flags), n):
+            s, err = self.al.backtrack(n - 1 - i)
+            events += self._decided(s, err)
+        last = self.seg.close()
+        if last is not None:
+            events += self._close(last, self.times[-1] if t is None else t)
+        return events
+
+    def state(self) -> dict:
+        if self.seg.label is None:
+            return {"step": None, "score": 0.0, "threshold": round(self.threshold, 3)}
+        end = self.seg.pending[1] if self.seg.pending is not None else self.seg.i
+        return {"step": self.seg.label,
+                "score": round(self._score(self.seg.label, self.seg.start, end, final=False), 3),
+                "threshold": round(self.threshold, 3)}
+
+
+def fit_bundle(graph: StepGraph, normal_probs: list[np.ndarray], normal_labels: list[np.ndarray],
+               align_cfg: AlignConfig, seg_cfg: SegmentConfig, quantile: float,
+               fold_of: list[int] | None = None, fps: float = 1.0) -> dict:
+    """Calibrate on normal videos only. normal_probs: held out (out of fold)
+    recogniser probabilities per video; normal_labels: ground truth step labels
+    per frame. When fold_of is given, the durations used to score a video come
+    from the other folds. Threshold = quantile of the held out segment scores."""
+    ag = AlignGraph(graph, align_cfg)
+    fold_of = list(fold_of) if fold_of is not None else [0] * len(normal_probs)
+    scores = []
+    for k in sorted(set(fold_of)):
+        others = [y for y, f in zip(normal_labels, fold_of) if f != k] or normal_labels
+        dur = DurationModel.fit(others, fps)
+        for p, f in zip(normal_probs, fold_of):
+            if f == k:
+                scores += [s["score"] for s in segment_scores(decode(ag, p), p, ag.labels, dur, seg_cfg, fps)]
+    dur = DurationModel.fit(normal_labels, fps)
+    return {"align": align_cfg.to_dict(), "segment": seg_cfg.to_dict(), "quantile": quantile,
+            "threshold": float(np.quantile(scores, quantile)), "fps": fps, "labels": ag.labels,
+            "durations": {"mu": {str(k): v for k, v in dur.mu.items()},
+                          "sd": {str(k): v for k, v in dur.sd.items()}},
+            "n_normal_videos": len(normal_probs), "n_normal_segments": len(scores)}

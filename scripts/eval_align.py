@@ -41,8 +41,8 @@ import numpy as np  # noqa: E402
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from sousvision.align import (AlignConfig, AlignGraph, DurationModel, SegmentConfig,  # noqa: E402
-                              decode, flag_segments, segment_scores)
+from sousvision.align import (AlignConfig, AlignGraph, AlignMonitor, DurationModel,  # noqa: E402
+                              SegmentConfig, decode, flag_segments, segment_scores)
 from sousvision.classifier import ClassifierScorer  # noqa: E402
 from sousvision.egoper import metrics as M  # noqa: E402
 from sousvision.egoper.data import EgoPER  # noqa: E402
@@ -161,14 +161,22 @@ def full_eval(task: str, D: dict, setting: dict, dur: DurationModel, retro: bool
         dec = decode(ag, p)
         ms = (time.perf_counter() - t0) * 1000 / max(len(p), 1)
         segs = segment_scores(dec, p, labels, dur, sc)
-        flags, alerts = flag_segments(segs, len(p), thr)
+        flags, _ = flag_segments(segs, len(p), thr)
+        # alert times from the live monitor (the code the app runs)
+        mon = AlignMonitor(graph, {"align": ag.cfg.to_dict(), "segment": sc.to_dict(), "threshold": thr,
+                                   "durations": {"mu": {str(k): v for k, v in dur.mu.items()},
+                                                 "sd": {str(k): v for k, v in dur.sd.items()}}})
+        alerts = [e.t for t_, row in enumerate(p) for e in mon.update(float(t_), row)]
+        alerts += [e.t for e in mon.finalize()]
         score = np.zeros(len(p))
         for sg in segs:  # monotone map of the segment score, 0.5 at the threshold
             score[sg["start"]:sg["end"]] = 1 / (1 + np.exp(-4 * (sg["score"] - thr)))
         if not retro:  # strictly causal frames: only from the alert onwards
             score = np.where(score >= 0.5, 0.0, score)
-            for sg, a in zip([s for s in segs if s["score"] >= thr], alerts):
-                score[int(a): sg["end"]] = 1.0
+            for sg in segs:
+                if sg["score"] >= thr:
+                    a = [x for x in alerts if sg["start"] <= x < sg["end"] + LAG + sc.min_len + 1]
+                    score[int(a[0]) if a else sg["end"]: sg["end"]] = 1.0
         gt_a = ann.frame_actions(1.0)
         n = min(len(p), len(gt_a))
         fg = gt_a[:n] > 0

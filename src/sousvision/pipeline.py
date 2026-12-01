@@ -34,7 +34,7 @@ class SousVision:
     def __init__(self, graph: StepGraph, scorer, encoder=None,
                  tracker_cfg: TrackerConfig | None = None,
                  gate: ConfidenceGate | None = None, escalator: VLMEscalator | None = None,
-                 recovery: bool = True, recovery_llm: bool | None = False):
+                 recovery: bool = True, recovery_llm: bool | None = False, aligner=None):
         self.graph = graph
         self.encoder = encoder
         self.scorer = scorer
@@ -46,6 +46,13 @@ class SousVision:
         self.recovery = recovery
         self.recovery_llm = recovery_llm
         self.recent_jpegs: deque[bytes] = deque(maxlen=3)
+        # optional align.AlignMonitor: segment level "this step looks wrong" alerts
+        # from the graph alignment error detector, next to the tracker's own
+        self.aligner = aligner
+        if aligner is not None:
+            if aligner.labels != self.tracker.labels:
+                raise ValueError("aligner and tracker label orders differ")
+            aligner.reset()
         if scorer.labels != self.tracker.labels:
             raise ValueError("scorer and tracker label orders differ")
         if hasattr(scorer, "reset"):  # temporal pooling buffers start fresh each session
@@ -85,6 +92,10 @@ class SousVision:
                       t_start: float | None = None) -> TickResult:
         t0 = t_start or time.perf_counter()
         events = self.tracker.update(t, probs, anomaly=anomaly)
+        if self.aligner is not None:
+            extra = self.aligner.update(t, probs)
+            self.tracker.events.extend(extra)
+            events = events + extra
         self._attach_suggestions(events)
         return TickResult(t=t, label=self.tracker.active, probs=[float(p) for p in probs],
                           events=events, escalated=escalated, anomaly=anomaly,
@@ -93,6 +104,10 @@ class SousVision:
 
     def finalize(self, t: float | None = None) -> list[Event]:
         events = self.tracker.finalize(t)
+        if self.aligner is not None:
+            extra = self.aligner.finalize(t)
+            self.tracker.events.extend(extra)
+            events = events + extra
         self._attach_suggestions(events)
         return events
 
@@ -115,4 +130,5 @@ class SousVision:
                      for i in self.tracker.next_steps()],
             "events": [e.to_dict() for e in self.tracker.events if e.type.value != "step_started"][-20:],
             "gate": self.gate.stats() if self.gate else None,
+            "align": self.aligner.state() if self.aligner is not None else None,
         }
