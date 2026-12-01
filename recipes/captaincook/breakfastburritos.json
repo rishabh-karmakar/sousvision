@@ -1,0 +1,177 @@
+{
+  "name": "captaincook_breakfastburritos",
+  "source": "captaincook4d",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Whisk the egg",
+      "description": "Whisk the egg",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 2,
+      "name": "Microwave for 3 minutes, stirring in between",
+      "description": "Microwave for 3 minutes, stirring in between",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 3,
+      "name": "Add 1/2 tbsp sweet and sour sauce to the bowl",
+      "description": "Add 1/2 tbsp sweet and sour sauce to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 4,
+      "name": "Sprinkle 1 tbsp shredded cheddar cheese on top of the egg",
+      "description": "Sprinkle 1 tbsp shredded cheddar cheese on top of the egg",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 5,
+      "name": "Mix the contents of the bowl well",
+      "description": "Mix the contents of the bowl well",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 6,
+      "name": "Extract and add contents of an egg to a microwave-safe bowl",
+      "description": "Extract and add contents of an egg to a microwave-safe bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 7,
+      "name": "Roll the tortilla from one end to another into a log shape, about 1.5 inches thick. Roll it tight enough to prevent gaps but not so tight that the filling leaks",
+      "description": "Roll the tortilla from one end to another into a log shape, about 1.5 inches thick. Roll it tight enough to prevent gaps but not so tight that the filling leaks",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 8,
+      "name": "Pour egg mixture on top of the tortilla",
+      "description": "Pour egg mixture on top of the tortilla",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 9,
+      "name": "Add 1 tbsp salsa to the bowl",
+      "description": "Add 1 tbsp salsa to the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 10,
+      "name": "Place 8 inch tortilla on a cutting board",
+      "description": "Place 8 inch tortilla on a cutting board",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 11,
+      "name": "Sprinkle oregano in the bowl",
+      "description": "Sprinkle oregano in the bowl",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    }
+  ],
+  "edges": [
+    [
+      6,
+      1
+    ],
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      8,
+      4
+    ],
+    [
+      11,
+      5
+    ],
+    [
+      9,
+      5
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      4,
+      7
+    ],
+    [
+      10,
+      8
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      2,
+      9
+    ],
+    [
+      2,
+      11
+    ]
+  ]
+}
