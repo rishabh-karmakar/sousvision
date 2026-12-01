@@ -348,6 +348,14 @@ def summary(results_dir: Path) -> None:
             f"| {_f(rec.get('validation', {}).get('temporal_step_acc'), True)} "
             f"| {_f(rec.get('validation', {}).get('logreg_step_acc'), True)} "
             f"| **{_f(rec['test']['temporal_step_acc'], True)}** | {_f(rec['test']['logreg_step_acc'], True)} |")
+    main = [r for r in rows if r["features"] in ("videoclip", "siglip")]
+    if main:
+        def mean(key, split="test"):
+            return float(np.mean([r["recognition"][split][key] for r in main]))
+        lines.append(f"| mean ({len(main)} runs) | | | | {_f(float(np.mean([r['cv_step_acc']['temporal'] for r in main])), True)} "
+                     f"| {_f(float(np.mean([r['cv_step_acc']['logreg'] for r in main])), True)} "
+                     f"| {_f(mean('temporal_step_acc', 'validation'), True)} | {_f(mean('logreg_step_acc', 'validation'), True)} "
+                     f"| **{_f(mean('temporal_step_acc'), True)}** | {_f(mean('logreg_step_acc'), True)} |")
     lines += ["", "## End to end on test (SousVision pipeline and tracker)", "",
               "| Task | Features | Recogniser (tracker preset) | Alert P / R / F1 | False alerts /10 min "
               "| Error F1@0.5 | micro AUC | Balanced EDA sweep | Step frame acc (tracker) |",
@@ -363,8 +371,20 @@ def summary(results_dir: Path) -> None:
             lines.append(
                 f"| {r['task']} | {r['features']} | {label} | {_f(e['alert_precision'])} / "
                 f"{_f(e['alert_recall'])} / {_f(e['alert_f1'])} | {_f(e['false_alerts_per_10min'], nd=1)} "
-                f"| {_f(e['ED_F1@0.5'], nd=1)} | {_f(e['micro_AUC'], True)} "
+                f"| {_f(e['ED_F1@0.5'], True)} | {_f(e['micro_AUC'], True)} "
                 f"| {_f(e['EDA_balanced_sweep'], True)} | {_f(e['step_frame_acc'], True)} |")
+    lines += ["", "## Alert recall per error type on test (hits / intervals), default presets", "",
+              "| Task | Features | Recogniser | Addition | Correction | Modification | Omission | Slip |",
+              "|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        for k in ("temporal", "logreg"):
+            e = r["e2e_test"].get(k)
+            if not e:
+                continue
+            t = e["per_type_alert_recall"]
+            cells = [f"{t[n]['hit']}/{t[n]['total']}" if n in t else "n/a"
+                     for n in ("Addition", "Correction", "Modification", "Omission", "Slip")]
+            lines.append(f"| {r['task']} | {r['features']} | {k} | " + " | ".join(cells) + " |")
     (results_dir / "temporal_summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {results_dir / 'temporal_summary.md'} from {len(rows)} result files")
 
