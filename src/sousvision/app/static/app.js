@@ -596,8 +596,44 @@ $("video").addEventListener("seeked", onSeeked);
 // windows when an alert speaks), which froze the session mid recipe. Pauses the user
 // did not ask for (Space, or a click on the video or its controls) are undone, at
 // once if the page is visible, else as soon as it is shown again.
-let userPauseAt = -1e9, autoPaused = false;
+let userPauseAt = -1e9, autoPaused = false, heldByUser = false;
 const userPaused = () => performance.now() - userPauseAt < 1500;
+
+// What the video element did, sent to the server's session log (no frames), so a
+// frozen replay says why: paused by the browser or the user, or a stalled player.
+function reportVideo(event, extra) {
+  const v = $("video");
+  if (!mode || !usingVideo() || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({
+    type: "video_event", event, t: +v.currentTime.toFixed(2), paused: v.paused,
+    ready: v.readyState, network: v.networkState, hidden: document.hidden,
+    by_user: userPaused() || heldByUser, error: v.error ? v.error.code : null, ...extra }));
+}
+["pause", "play", "waiting", "stalled", "error"].forEach((ev) =>
+  $("video").addEventListener(ev, () => reportVideo(ev)));
+
+// Watchdog: a replay that has not moved for STUCK_S seconds, with nobody pausing
+// it, is restarted. A pause the pause handler missed gets play(); a player stuck
+// without pausing (waiting or stalled, which fire no pause) is nudged one frame on,
+// which makes the browser decode again.
+const STUCK_S = 2;
+let lastPos = -1, stuckSince = 0;
+setInterval(() => {
+  const v = $("video");
+  const watching = mode && timer && usingVideo() && v.src && !v.ended && !v.seeking
+    && !heldByUser && !document.hidden && v.playbackRate > 0;
+  if (!watching || v.currentTime !== lastPos) {
+    lastPos = v.currentTime; stuckSince = performance.now();
+    return;
+  }
+  if (performance.now() - stuckSince < STUCK_S * 1000) return;
+  stuckSince = performance.now();  // one attempt per STUCK_S
+  const how = v.paused ? "play" : "nudge";
+  reportVideo("watchdog", { action: how });
+  if (!v.paused) v.currentTime = Math.min(v.currentTime + 1 / 30, Math.max(0, v.duration - 0.05));
+  v.play().then(() => setStatus("The video froze; restarted it. Press Space to pause it yourself."))
+    .catch(() => { /* retried on the next check */ });
+}, 500);
 function resumeVideo() {
   const v = $("video");
   if (!mode || !timer || !usingVideo() || !v.paused || v.ended) { autoPaused = false; return; }
@@ -611,11 +647,12 @@ $("video").addEventListener("pointerdown", () => { userPauseAt = performance.now
 $("video").addEventListener("pause", () => {
   const v = $("video");
   if (!mode || !timer || !usingVideo() || v.ended || v.seeking) return;
-  if (userPaused()) return setStatus("Paused. Press Space or play to carry on.");
+  if (userPaused()) { heldByUser = true; return setStatus("Paused. Press Space or play to carry on."); }
   autoPaused = true;
   resumeVideo();
 });
 $("video").addEventListener("play", () => {
+  heldByUser = false;
   if ($("status").textContent.startsWith("Paused.")) setStatus("Playing.");
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && autoPaused) resumeVideo(); });

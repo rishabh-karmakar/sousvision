@@ -59,6 +59,22 @@ def test_teach_session_logged_and_logging_can_be_off(monkeypatch, tmp_path):
     assert not list((tmp_path / "logs").glob("*_cook_*.jsonl"))
 
 
+def test_video_events_logged_with_known_fields_only(monkeypatch, tmp_path):
+    client = make_client(monkeypatch, tmp_path)
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text(json.dumps({"type": "start", "recipe": "demo/tea", "source": "video"}))
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "video_event", "event": "watchdog", "t": 154.31,
+                                 "paused": False, "ready": 2, "action": "nudge",
+                                 "jpeg": "data:image/jpeg;base64,AAAA", "extra": {"x": 1}}))
+        ws.send_text(json.dumps({"type": "end", "t": 155.0}))
+        ws.receive_json()
+    (f,) = (tmp_path / "logs").glob("*.jsonl")
+    (rec,) = [r for r in records(f) if r["type"] == "video"]
+    assert rec["event"] == "watchdog" and rec["t"] == 154.31 and rec["action"] == "nudge"
+    assert "jpeg" not in rec and "extra" not in rec
+
+
 def test_disconnect_closes_the_log(monkeypatch, tmp_path):
     client = make_client(monkeypatch, tmp_path)
     with client.websocket_connect("/ws") as ws:

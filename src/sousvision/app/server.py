@@ -441,6 +441,9 @@ class TeachBuffer:
         return {"path": str(path), "n_frames": len(self.labels), "missing": missing}
 
 
+VIDEO_FIELDS = ("event", "t", "paused", "ready", "network", "hidden", "by_user", "error", "action")
+
+
 def tick_message(sv: SousVision, r, t: float) -> dict:
     top = int(np.argmax(r.probs))
     lab = sv.scorer.labels[top]
@@ -484,6 +487,11 @@ async def session(ws: WebSocket):
                 events = [e.to_dict() for e in sv.finalize(t)]
                 log.end(t, events, sv.state())
                 await link.send({"type": "summary", **sv.state(), "events_new": events})
+            elif kind == "video_event":
+                # what the replayed video did (pause, stall, watchdog restart), for
+                # diagnosing a frozen replay afterwards; plain scalars only
+                log.write({"type": "video", **{k: v for k, v in msg.items() if k in VIDEO_FIELDS
+                                               and isinstance(v, (str, int, float, bool, type(None)))}})
             elif kind == "teach_start":
                 teach = TeachBuffer(msg["recipe"], load_recipe(msg["recipe"]))
                 sv = None
