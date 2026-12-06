@@ -591,6 +591,35 @@ $("videoFile").onchange = () => {
 $("speed").onchange = () => { $("video").playbackRate = Number($("speed").value); };
 $("video").addEventListener("seeked", onSeeked);
 
+// A replayed video must keep playing after an alert. The video is muted, and the
+// browser pauses muted video when its window is hidden or covered (e.g. switching
+// windows when an alert speaks), which froze the session mid recipe. Pauses the user
+// did not ask for (Space, or a click on the video or its controls) are undone, at
+// once if the page is visible, else as soon as it is shown again.
+let userPauseAt = -1e9, autoPaused = false;
+const userPaused = () => performance.now() - userPauseAt < 1500;
+function resumeVideo() {
+  const v = $("video");
+  if (!mode || !timer || !usingVideo() || !v.paused || v.ended) { autoPaused = false; return; }
+  if (document.hidden) return;  // the browser would pause it again; retry when shown
+  v.play().then(() => {
+    autoPaused = false;
+    setStatus("The browser paused the video; resumed. Press Space to pause it yourself.");
+  }).catch(() => { /* not allowed yet; retried when the page is shown */ });
+}
+$("video").addEventListener("pointerdown", () => { userPauseAt = performance.now(); });
+$("video").addEventListener("pause", () => {
+  const v = $("video");
+  if (!mode || !timer || !usingVideo() || v.ended || v.seeking) return;
+  if (userPaused()) return setStatus("Paused. Press Space or play to carry on.");
+  autoPaused = true;
+  resumeVideo();
+});
+$("video").addEventListener("play", () => {
+  if ($("status").textContent.startsWith("Paused.")) setStatus("Playing.");
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden && autoPaused) resumeVideo(); });
+
 // ------------------------------------------------------------------ UI delight (display only; sends nothing)
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ui = {
@@ -676,7 +705,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, textarea, select, [contenteditable]") || e.ctrlKey || e.metaKey || e.altKey) return;
   const v = $("video");
   if (e.key === " " && !e.target.closest?.("button, li, a")) {
-    if (usingVideo() && v.src) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+    if (usingVideo() && v.src) { e.preventDefault(); userPauseAt = performance.now(); v.paused ? v.play() : v.pause(); }
   } else if (e.key === "n" || e.key === "N") {
     $("voice").checked = !$("voice").checked;
     if (!$("voice").checked && "speechSynthesis" in window) speechSynthesis.cancel();
