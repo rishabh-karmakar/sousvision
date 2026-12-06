@@ -171,10 +171,26 @@ def test_pipeline_picks_preset_from_scorer(monkeypatch):
     for var in [k for k in __import__("os").environ if k.startswith("SOUSVISION_")]:
         monkeypatch.delenv(var)
     g = chain_graph(3)
-    assert SousVision(g, ScriptedScorer(g)).tracker.cfg == TrackerConfig.for_scorer("text")
+    assert SousVision(g, ScriptedScorer(g)).tracker.cfg == TrackerConfig.for_scorer("scripted")
     rng = np.random.default_rng(0)
     e, y = rng.normal(size=(40, 8)).astype(np.float32), np.repeat([0, 1, 2, 3], 10)
     clf = ClassifierScorer.fit([0, 1, 2, 3], [e], [y], window=1, with_anomaly=False)
     assert SousVision(g, clf).tracker.cfg == TrackerConfig()
     pinned = TrackerConfig(enter_threshold=0.9)
     assert SousVision(g, clf, tracker_cfg=pinned).tracker.cfg is pinned
+
+
+def test_zero_shot_preset_gap_vs_skip(monkeypatch):
+    """Text preset: an unseen run of middle steps before a confident later step is a
+    recognition gap (no alerts), but one or two missing steps still alert."""
+    from helpers import chain_graph
+    from sousvision.tracker import EventType, OnlineTracker, TrackerConfig
+    for var in [k for k in __import__("os").environ if k.startswith("SOUSVISION_")]:
+        monkeypatch.delenv(var)
+    cfg = TrackerConfig.for_scorer("text")
+    t = OnlineTracker(chain_graph(6), cfg)  # 2..5 never confirmed, then 6
+    ev = run(t, [1] * 6 + [6] * 6)
+    assert alerts(ev) == [] and t.predicted_steps() >= {1, 6}
+    t = OnlineTracker(chain_graph(6), cfg)  # only 2 missing: a real skip
+    ev = run(t, [1] * 6 + [3] * 6 + [4] * 6 + [5] * 6 + [6] * 6)
+    assert EventType.SKIPPED in alerts(ev)

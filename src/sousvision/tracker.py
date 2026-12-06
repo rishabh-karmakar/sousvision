@@ -191,8 +191,20 @@ PRESETS: dict[str, dict] = {
     "untuned": {"ema_alpha": 0.6, "enter_threshold": 0.35, "min_consecutive": 2,
                 "violation_min_prob": 0.6, "skip_prob_per_step": 0.0, "soft_done_prob": 0.0,
                 "max_skip_alert": 0},
+    # Zero shot text (any untaught recipe). It rarely confirms look alike middle steps
+    # (assembly from the top looks the same throughout), so a confident later step made
+    # every positive custom recipe run end in a big SKIPPED plus OMITTED alerts. A skip
+    # naming more than 2 unseen steps is taken as a recognition gap; 1 or 2 still alert.
+    # Sandwich videos (Dec 6, all steps in order): 5/4/5 alerts -> 0/1/0. Tea test
+    # (text): alert F1 0.434 -> 0.433, precision 0.37 -> 0.53, false alerts per 10 min
+    # 13.1 -> 4.7, omission alert recall 0.56 -> 0.33. skip_prob_per_step 0.2 also
+    # cleaned the sandwich runs but cut tea recall 0.54 -> 0.08, so it is not used.
+    "zero_shot": {"ema_alpha": 0.6, "enter_threshold": 0.35, "min_consecutive": 2,
+                  "violation_min_prob": 0.6, "skip_prob_per_step": 0.0, "soft_done_prob": 0.0,
+                  "max_skip_alert": 2},
 }
-SCORER_PRESET: dict[str, str] = {"classifier": "classifier", "oracle": "classifier"}
+SCORER_PRESET: dict[str, str] = {"classifier": "classifier", "oracle": "classifier",
+                                 "text": "zero_shot"}
 
 
 def scorer_kind(scorer) -> str:

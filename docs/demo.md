@@ -80,6 +80,9 @@ Environment variables, set before starting the app, override the tracker presets
 ```
 $env:SOUSVISION_ENTER_THRESHOLD = "0.4"   # stricter step entry, fewer false skips
 $env:SOUSVISION_MIN_CONSECUTIVE = "4"     # wait 4 s before confirming a step change
+$env:SOUSVISION_VIOLATION_MIN_PROB = "0.7" # untaught recipe: fewer "already did" / skip misreads
 ```
+
+An untaught recipe runs on zero shot text recognition. It often misses the look alike middle steps (assembly seen from above), so its preset treats a jump over more than 2 unseen steps as a recognition gap, not a skip; a skip of 1 or 2 steps still alerts. On the three sandwich test videos (all steps in order) the preset alone leaves 0, 0 and 1 false alerts; adding `VIOLATION_MIN_PROB = "0.7"` leaves none, at the cost of catching fewer real mistakes (tea test alert recall 0.37 -> 0.25). Teaching the recipe is still the real fix.
 
 The demo uses the uncalibrated models (`artifacts/classifiers/tea.joblib`), chosen for fewer false alarms; the report numbers use the calibrated copies (see `CLAUDE.md`).

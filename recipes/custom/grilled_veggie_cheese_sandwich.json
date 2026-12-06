@@ -1,0 +1,154 @@
+{
+  "name": "Grilled Veggie Cheese Sandwich",
+  "source": "heuristic",
+  "steps": [
+    {
+      "id": 1,
+      "name": "Slice the tomato",
+      "description": "Slice the tomato",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 2,
+      "name": "Slice the bell pepper",
+      "description": "Slice the bell pepper",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 3,
+      "name": "Butter a slice of bread",
+      "description": "Butter a slice of bread",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 4,
+      "name": "Spread tomato sauce on the other slice",
+      "description": "Spread tomato sauce on the other slice",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 5,
+      "name": "Add the bell pepper and tomato slices",
+      "description": "Add the bell pepper and tomato slices",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 6,
+      "name": "Season with salt and black pepper",
+      "description": "Season with salt and black pepper",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 7,
+      "name": "Add shredded cheddar cheese",
+      "description": "Add shredded cheddar cheese",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 8,
+      "name": "Close the sandwich",
+      "description": "Close the sandwich",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 9,
+      "name": "Oil the pan and place the sandwich in it",
+      "description": "Oil the pan and place the sandwich in it",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": false,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    },
+    {
+      "id": 10,
+      "name": "Flip and toast the sandwich",
+      "description": "Flip and toast the sandwich",
+      "ingredients": [],
+      "tools": [],
+      "repeatable": true,
+      "if_skipped": "",
+      "fix": "",
+      "fixable_until": null
+    }
+  ],
+  "edges": [
+    [
+      1,
+      2
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      9
+    ],
+    [
+      9,
+      10
+    ]
+  ]
+}
